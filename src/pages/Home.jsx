@@ -16,6 +16,7 @@ import SplashScreen from '../components/onboarding/SplashScreen';
 import { TOUR_CATEGORIES } from '../lib/tourCategories';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
 import InstallPrompt from '../components/InstallPrompt';
+import PermissionSetup from '../components/onboarding/PermissionSetup';
 import LanguagePicker from '@/components/ui/LanguagePicker';
 import NarrationLanguagePicker from '@/components/ui/NarrationLanguagePicker';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -321,6 +322,10 @@ export default function Home() {
 
       <UpdateInProgressModal walkName={updatingWalkName} />
       <InstallPrompt />
+      {/* Location and camera are asked for once, as the app opens, instead of the first
+          time a tour needs them — see PermissionSetup. Held back until the Enter splash
+          is gone so the two never appear on top of each other. */}
+      {!showSplash && <PermissionSetup />}
 
       <header className="bg-white/80 backdrop-blur-md border-b sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-y-2">

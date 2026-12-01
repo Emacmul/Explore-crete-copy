@@ -406,6 +406,18 @@ export const translations = {
     'install.iosThenChoose': "at the bottom of Safari, then choose",
     'install.iosAddToHomeScreen': "\"Add to Home Screen.\"",
 
+    // One-time setup card shown as the app opens (see PermissionSetup.jsx) — location and
+    // camera are asked for together, up front, instead of the first time a tour needs them.
+    'perm.title': "Two quick settings before you set off",
+    'perm.body': "Explore Crete follows you along the route with your location, and opens the camera only when you tap the photo button. Turn both on now, so nothing has to interrupt you mid-walk.",
+    'perm.location': "Location",
+    'perm.camera': "Camera",
+    'perm.enable': "Turn both on",
+    'perm.allSet': "Both are on",
+    'perm.notNow': "Not now",
+    'perm.blocked': "Blocked",
+    'perm.blockedHint': "One of them is switched off in your phone's settings. You can turn it back on there under Settings → Apps → Explore Crete → Permissions.",
+
     'about.pageTitle': "About Explore Crete",
     'about.paragraph1': "Explore Crete is a self-guided touring app for the island of Crete. It offers three kinds of experiences: walking and hiking routes through Crete's countryside and gorges, WalkAbouts — narrated audio tours through towns and villages that tell the history behind churches, ruins, and landmarks as you physically walk past them — and driving audio tours that narrate the countryside and points of interest as you drive between destinations.",
     'about.paragraph2': "The app is built for travellers who want more than a map. Each route is paired with narration recorded by people who actually know the history, architecture, and stories behind what you're looking at, rather than a generic guidebook summary. Audio plays automatically as you reach each waypoint, whether that's a Byzantine church, a historic bridge, or a viewpoint over a gorge. A number of routes are free to try; others can be purchased individually, with an optional annual membership for people who want to explore more of the island over time.",
