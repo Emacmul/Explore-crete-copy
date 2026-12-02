@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { MapPin, Camera, Check, Loader2, X, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { PERMISSIONS_DONE_KEY as DONE_KEY, consumePermissionResetRequest } from '@/lib/permissionReset';
 
 /**
  * One-time permission setup, shown right after the Enter splash (Enda, 2026-12-01).
@@ -9,22 +10,16 @@ import { useLanguage } from '@/lib/i18n/LanguageContext';
  * A test walker was three or four stops into a walk when she first tapped the camera
  * button — and only then did Android ask her to allow the camera. Being asked in the
  * middle of a tour is confusing: it looks like the app has gone wrong rather than like
- * a normal phone permission, and she had no idea whether answering would interrupt her
- * walk. Location had the same problem: it was only requested the moment the tour player
- * started following her.
+ * a normal phone permission. Location had the same problem.
  *
  * So both are now asked for up front, in one place, with one tap, before any tour
- * begins: the person sees the two questions arrive together, understands what they are
- * for, and the phone remembers the answers from then on. Once granted, no prompt can
- * ever appear mid-walk again.
+ * begins, and the phone remembers the answers from then on. A browser will not switch a
+ * permission on silently, and the camera prompt may only follow a real tap — hence a
+ * single button. "Not now" is remembered too, so nobody is nagged.
  *
- * A browser will not let an app switch a permission on silently, and Android (and iOS
- * Safari especially) only allow the camera prompt to follow a real tap — so this is a
- * single button, not something that fires by itself. "Not now" is remembered too, so
- * nobody is nagged; they simply get the ordinary prompt later, as before.
+ * To see the card again on a device that already answered it, open the app once with
+ * ?resetPermissions=1 on the end of the address (see permissionReset.js).
  */
-
-const DONE_KEY = 'explore_crete_permissions_setup_done';
 
 async function queryState(name) {
   try {
@@ -78,27 +73,11 @@ export default function PermissionSetup() {
     let cancelled = false;
 
     const decide = async () => {
-      // Testing aid: opening the app with ?resetPermissions=1 wipes the "already set up"
-      // memory and shows the card again on THIS device, even if both permissions are
-      // already granted. The parameter is removed from the address bar straight after,
-      // so the next ordinary open behaves normally.
-      let forced = false;
-      try {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('resetPermissions') === '1') {
-          forced = true;
-          localStorage.removeItem(DONE_KEY);
-          params.delete('resetPermissions');
-          const query = params.toString();
-          window.history.replaceState(
-            {},
-            '',
-            window.location.pathname + (query ? `?${query}` : '') + window.location.hash
-          );
-        }
-      } catch {
-        // No storage or no URL access — just carry on with the normal check.
-      }
+      // Testing aid: an app opened once with ?resetPermissions=1 (captured at startup,
+      // before login/splash can lose the query — see permissionReset.js) shows this card
+      // again on THIS device, even if it was already answered or both permissions are
+      // already granted.
+      const forced = consumePermissionResetRequest();
 
       if (!forced) {
         try {

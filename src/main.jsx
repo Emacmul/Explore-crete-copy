@@ -3,6 +3,11 @@ import ReactDOM from 'react-dom/client'
 import App from '@/App.jsx'
 import '@/index.css'
 import { registerServiceWorker } from '@/lib/registerSw'
+import { capturePermissionResetRequest } from '@/lib/permissionReset'
+
+// Testing aid: a ?resetPermissions=1 address must be caught here, before login redirects
+// or the Enter splash can lose the query string — see permissionReset.js.
+capturePermissionResetRequest()
 
 // Per audit finding U-03 (2026-09-09 code review): this function existed, fully written,
 // but was never actually called anywhere — so the app's own "keep working with no
