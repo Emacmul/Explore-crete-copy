@@ -39,6 +39,19 @@ export function capturePermissionResetRequest() {
   }
 }
 
+/**
+ * Event used to open the card on demand from inside the app (the "Device permissions"
+ * link in the footer). This is the reliable path on a phone: no address bar to type into,
+ * no query string for a login redirect or the Enter splash to drop, nothing to do with
+ * any cached build.
+ */
+export const PERMISSIONS_OPEN_EVENT = 'explore-crete:open-permission-setup';
+
+/** Opens the permission card right now, wherever it is mounted (see PermissionSetup). */
+export function requestPermissionSetup() {
+  window.dispatchEvent(new CustomEvent(PERMISSIONS_OPEN_EVENT));
+}
+
 /** True once, if a reset was requested. Clears the request as it reads it. */
 export function consumePermissionResetRequest() {
   try {

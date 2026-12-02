@@ -17,6 +17,7 @@ import { TOUR_CATEGORIES } from '../lib/tourCategories';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
 import InstallPrompt from '../components/InstallPrompt';
 import PermissionSetup from '../components/onboarding/PermissionSetup';
+import { requestPermissionSetup } from '../lib/permissionReset';
 import LanguagePicker from '@/components/ui/LanguagePicker';
 import NarrationLanguagePicker from '@/components/ui/NarrationLanguagePicker';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
@@ -420,6 +421,13 @@ export default function Home() {
           <Link to="/About" className="hover:text-gray-800 hover:underline">About</Link>
           <span>·</span>
           <Link to="/Contact" className="hover:text-gray-800 hover:underline">Contact</Link>
+          <span>·</span>
+          {/* Opens the location/camera card on demand — for anyone whose card was dismissed
+              long ago, and the only dependable way to reach it on a phone (no address bar
+              to type a reset link into). See PermissionSetup. */}
+          <button onClick={requestPermissionSetup} className="hover:text-gray-800 hover:underline">
+            {t('perm.settingsLink')}
+          </button>
         </div>
       </footer>
 

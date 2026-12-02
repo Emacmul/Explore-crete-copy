@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { MapPin, Camera, Check, Loader2, X, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
-import { PERMISSIONS_DONE_KEY as DONE_KEY, consumePermissionResetRequest } from '@/lib/permissionReset';
+import { PERMISSIONS_DONE_KEY as DONE_KEY, consumePermissionResetRequest, PERMISSIONS_OPEN_EVENT } from '@/lib/permissionReset';
 
 /**
  * One-time permission setup, shown right after the Enter splash (Enda, 2026-12-01).
@@ -100,6 +100,20 @@ export default function PermissionSetup() {
 
     decide();
     return () => { cancelled = true; };
+  }, []);
+
+  // Opened on demand — the "Device permissions" link in the footer asks for the card here
+  // (see requestPermissionSetup in permissionReset.js). Deliberately not filtered by the
+  // "already done" memory: whoever taps it wants to see the card now.
+  useEffect(() => {
+    const open = async () => {
+      const [locState, camState] = await Promise.all([queryState('geolocation'), queryState('camera')]);
+      setLoc(locState === 'granted' ? 'granted' : locState === 'denied' ? 'denied' : 'idle');
+      setCam(camState === 'granted' ? 'granted' : camState === 'denied' ? 'denied' : 'idle');
+      setVisible(true);
+    };
+    window.addEventListener(PERMISSIONS_OPEN_EVENT, open);
+    return () => window.removeEventListener(PERMISSIONS_OPEN_EVENT, open);
   }, []);
 
   const finish = () => {
