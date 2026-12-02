@@ -5,6 +5,22 @@ import 'leaflet/dist/leaflet.css';
 import OfflineTileLayer from './OfflineTileLayer';
 import LiveGpsMarker from './LiveGpsMarker';
 import { splitTrailRuns } from '@/lib/routeExport';
+import { useLanguage } from '@/lib/i18n/LanguageContext';
+
+/**
+ * A "flag" marker with a small caption chip underneath — the last point the walker
+ * reached (green tick) and the one she is heading for (orange flag). Requested by a
+ * test walker who could not tell where she was relative to the points on the route.
+ */
+const createFlagIcon = (color, symbol, caption) => L.divIcon({
+  className: 'custom-flag-marker',
+  html: `<div style="display:flex;flex-direction:column;align-items:center;">
+      <div style="width:30px;height:30px;border-radius:50%;background:${color};border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,0.45);">${symbol}</div>
+      <div style="margin-top:2px;background:${color};color:#fff;font:700 10px/1.2 system-ui,-apple-system,sans-serif;padding:3px 6px;border-radius:999px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.35);">${caption}</div>
+    </div>`,
+  iconSize: [84, 48],
+  iconAnchor: [42, 15],
+});
 
 const waypointConfig = {
   start: { color: '#22c55e', icon: '🚩', label: 'Start' },
@@ -57,7 +73,8 @@ const drivingRoleConfig = {
   secondary: { color: '#3b82f6', icon: '📍', label: 'Point' },
 };
 
-export default function WalkDetailMap({ walk, followGps = false }) {
+export default function WalkDetailMap({ walk, followGps = false, lastReachedIndex = -1, nextIndex = -1 }) {
+  const { t } = useLanguage();
   const trailPath = walk.trail_path || [];
   const isDrivingTour = walk.route_type === 'driving_audio_tour';
 
@@ -195,6 +212,25 @@ export default function WalkDetailMap({ walk, followGps = false }) {
         </Marker>
         );
       })}
+
+      {/* Two flags (test-walker feedback, 2026-12-02): where she last was, and the point
+          she is heading for — the plain markers alone didn't show her place on the route. */}
+      {!isDrivingTour && waypoints[lastReachedIndex] && (
+        <Marker
+          position={[waypoints[lastReachedIndex].lat, waypoints[lastReachedIndex].lng]}
+          icon={createFlagIcon('#16a34a', '✓', t('detail.flagLast'))}
+          zIndexOffset={1000}
+          interactive={false}
+        />
+      )}
+      {!isDrivingTour && waypoints[nextIndex] && nextIndex !== lastReachedIndex && (
+        <Marker
+          position={[waypoints[nextIndex].lat, waypoints[nextIndex].lng]}
+          icon={createFlagIcon('#ea580c', '🚩', t('detail.flagNext'))}
+          zIndexOffset={1000}
+          interactive={false}
+        />
+      )}
 
       <LiveGpsMarker followUser={followGps} />
     </MapContainer>

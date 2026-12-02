@@ -339,6 +339,11 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
     reachedIds.has(waypointKey(wp, index)) ? index : last
   ), -1);
 
+  // The point straight after the last one reached — the map flags that one as "Next stop",
+  // so a walker can see both where she was and what she is heading for (test-walker
+  // feedback, 2026-12-02). Before anything is ticked this is the route's own first point.
+  const nextWaypointIndex = lastReachedIndex + 1 < waypoints.length ? lastReachedIndex + 1 : -1;
+
   // Highest point on the route — shown in the header for walk/hike tours so walkers with
   // blood-pressure or altitude concerns can judge the route before they set off.
   const maxElevation = isDrivingTour ? null
@@ -621,6 +626,8 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                   <WalkDetailMap
                     walk={walk}
                     followGps={followGps}
+                    lastReachedIndex={lastReachedIndex}
+                    nextIndex={nextWaypointIndex}
                   />
                 </div>
               </div>
