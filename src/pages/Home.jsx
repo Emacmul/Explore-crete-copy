@@ -425,7 +425,11 @@ export default function Home() {
           {/* Opens the location/camera card on demand — for anyone whose card was dismissed
               long ago, and the only dependable way to reach it on a phone (no address bar
               to type a reset link into). See PermissionSetup. */}
-          <button onClick={requestPermissionSetup} className="hover:text-gray-800 hover:underline">
+          <button
+            onClick={requestPermissionSetup}
+            className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+          >
+            <ShieldCheck className="w-4 h-4" />
             {t('perm.settingsLink')}
           </button>
         </div>

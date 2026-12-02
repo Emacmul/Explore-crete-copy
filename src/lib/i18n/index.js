@@ -417,7 +417,10 @@ export const translations = {
     'perm.notNow': "Not now",
     'perm.blocked': "Blocked",
     'perm.blockedHint': "One of them is switched off in your phone's settings. You can turn it back on there under Settings → Apps → Explore Crete → Permissions.",
-    'perm.settingsLink': "Device permissions",
+    'perm.settingsLink': "Check device permissions",
+    'perm.alreadyTitle': "Both permissions are already on",
+    'perm.alreadyBody': "Explore Crete can already use your location and your camera, so there is nothing more to do.",
+    'perm.close': "Close",
 
     'about.pageTitle': "About Explore Crete",
     'about.paragraph1': "Explore Crete is a self-guided touring app for the island of Crete. It offers three kinds of experiences: walking and hiking routes through Crete's countryside and gorges, WalkAbouts — narrated audio tours through towns and villages that tell the history behind churches, ruins, and landmarks as you physically walk past them — and driving audio tours that narrate the countryside and points of interest as you drive between destinations.",

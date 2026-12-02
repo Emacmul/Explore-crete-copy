@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { MapPin, Camera, Check, Loader2, X, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { PERMISSIONS_DONE_KEY as DONE_KEY, consumePermissionResetRequest, PERMISSIONS_OPEN_EVENT } from '@/lib/permissionReset';
+import PermissionsAlreadyOn from './PermissionsAlreadyOn';
 
 /**
  * One-time permission setup, shown right after the Enter splash (Enda, 2026-12-01).
@@ -68,6 +69,9 @@ export default function PermissionSetup() {
   const [loc, setLoc] = useState('idle');
   const [cam, setCam] = useState('idle');
   const [busy, setBusy] = useState(false);
+  // Set only when the footer link was tapped on a device that already allows both — there
+  // is nothing to ask for then, so a short "all set" popup replaces the card.
+  const [alreadyOn, setAlreadyOn] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +114,11 @@ export default function PermissionSetup() {
       const [locState, camState] = await Promise.all([queryState('geolocation'), queryState('camera')]);
       setLoc(locState === 'granted' ? 'granted' : locState === 'denied' ? 'denied' : 'idle');
       setCam(camState === 'granted' ? 'granted' : camState === 'denied' ? 'denied' : 'idle');
+      // Both already allowed: confirm it rather than showing a card with nothing to do.
+      if (locState === 'granted' && camState === 'granted') {
+        setAlreadyOn(true);
+        return;
+      }
       setVisible(true);
     };
     window.addEventListener(PERMISSIONS_OPEN_EVENT, open);
@@ -147,6 +156,7 @@ export default function PermissionSetup() {
     }
   };
 
+  if (alreadyOn) return <PermissionsAlreadyOn onClose={() => setAlreadyOn(false)} />;
   if (!visible) return null;
 
   return (
