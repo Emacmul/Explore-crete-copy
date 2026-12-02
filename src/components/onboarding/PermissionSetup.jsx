@@ -78,14 +78,39 @@ export default function PermissionSetup() {
     let cancelled = false;
 
     const decide = async () => {
+      // Testing aid: opening the app with ?resetPermissions=1 wipes the "already set up"
+      // memory and shows the card again on THIS device, even if both permissions are
+      // already granted. The parameter is removed from the address bar straight after,
+      // so the next ordinary open behaves normally.
+      let forced = false;
       try {
-        if (localStorage.getItem(DONE_KEY) === '1') return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('resetPermissions') === '1') {
+          forced = true;
+          localStorage.removeItem(DONE_KEY);
+          params.delete('resetPermissions');
+          const query = params.toString();
+          window.history.replaceState(
+            {},
+            '',
+            window.location.pathname + (query ? `?${query}` : '') + window.location.hash
+          );
+        }
       } catch {
-        // No storage — treat as not yet done.
+        // No storage or no URL access — just carry on with the normal check.
       }
+
+      if (!forced) {
+        try {
+          if (localStorage.getItem(DONE_KEY) === '1') return;
+        } catch {
+          // No storage — treat as not yet done.
+        }
+      }
+
       const [locState, camState] = await Promise.all([queryState('geolocation'), queryState('camera')]);
       if (cancelled) return;
-      if (locState === 'granted' && camState === 'granted') {
+      if (!forced && locState === 'granted' && camState === 'granted') {
         markDone();
         return;
       }
