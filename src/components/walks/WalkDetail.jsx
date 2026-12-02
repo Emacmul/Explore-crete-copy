@@ -455,7 +455,9 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
 
             {accessible ? (
             <>
-            {walk.route_type === 'driving_audio_tour' && (
+            {/* DriveAbouts only (DDV) — a WalkAbout is a driving_audio_tour internally but is
+                done on foot, so the "Driving Mode" warning has no bearing on it (Enda, 2026-12-02). */}
+            {walk.tour_category === 'DDV' && (
               <DrivingModeNotice />
             )}
 
