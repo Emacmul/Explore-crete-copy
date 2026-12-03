@@ -4,11 +4,11 @@
   "properties": {
     "buyer_email": {
       "type": "string",
-      "description": "Email of the customer who bought the walk (lowercased). Identifies the owner for access checks — matched against the logged-in user's email."
+      "description": "Email of the customer who bought the walk (lowercased). Identifies the owner for access checks \u2014 matched against the logged-in user's email."
     },
     "creem_product_id": {
       "type": "string",
-      "description": "The product ID at the Merchant of Record that was purchased. Matched against Walk.creem_product_id to grant access — NOT a loose text match on the walk code."
+      "description": "The product ID at the Merchant of Record that was purchased. Matched against Walk.creem_product_id to grant access \u2014 NOT a loose text match on the walk code."
     },
     "walk_id": {
       "type": "string",
@@ -27,9 +27,21 @@
       ],
       "description": "How ownership was granted: creem/paddle = a real payment via that Merchant of Record; manual = an admin gifted this walk for free (birthday raffle, etc.). All three flow through the same entitlement check."
     },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "live",
+        "test"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "description": "Which environment recorded this purchase. live = a real payment (or an admin gift) that grants access; test = recorded from the Creem TEST environment, kept in the table for support and testing but NEVER counted as ownership by any access check (see shared/purchaseEnvironment.ts). Records written before this field existed have no value and are treated as live."
+    },
     "transaction_id": {
       "type": "string",
-      "description": "Order/checkout ID from the processor — used to dedupe redelivered webhooks so a repeat delivery never creates a duplicate record. Null for manual grants (deduped by email + product id instead)."
+      "description": "Order/checkout ID from the processor \u2014 used to dedupe redelivered webhooks so a repeat delivery never creates a duplicate record. Null for manual grants (deduped by email + product id instead)."
     },
     "purchased_at": {
       "type": "string",
@@ -43,7 +55,7 @@
         "revoked"
       ],
       "default": "active",
-      "description": "active = currently grants access; revoked = access was removed after a refund or chargeback on this purchase (see accessRevoker.ts). The record is kept rather than deleted, so a redelivered/retried checkout.completed webhook for the same transaction can never silently recreate access after a legitimate refund (audit finding U-05, 2026-09-09 review) — recordPurchase treats an existing revoked row for the same transaction as a dedupe match, not a fresh grant. A genuine repurchase (a new transaction id) still creates a normal new record. Older records predating this field have no status set and are treated as active everywhere this is checked."
+      "description": "active = currently grants access; revoked = access was removed after a refund or chargeback on this purchase (see accessRevoker.ts). The record is kept rather than deleted, so a redelivered/retried checkout.completed webhook for the same transaction can never silently recreate access after a legitimate refund (audit finding U-05, 2026-09-09 review) \u2014 recordPurchase treats an existing revoked row for the same transaction as a dedupe match, not a fresh grant. A genuine repurchase (a new transaction id) still creates a normal new record. Older records predating this field have no status set and are treated as active everywhere this is checked."
     },
     "revoked_at": {
       "type": "string",

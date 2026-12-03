@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { isSuperAdmin } from '../../shared/appUserAuth.ts';
+import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 
 // Manually grant a walk to a specific customer for free (birthday raffle, support gesture,
 // etc.).
@@ -52,7 +53,7 @@ export default async function(req) {
       buyer_email: email,
       creem_product_id: walk.creem_product_id,
     });
-    if (existing.some(p => p.status !== 'revoked')) {
+    if (existing.some(purchaseGrantsAccess)) {
       return Response.json({ granted: false, reason: 'already_owned', walk_id: walk.id, walk_name: walk.name });
     }
 

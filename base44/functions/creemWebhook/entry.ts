@@ -2,6 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { recordMembership } from '../../shared/membershipRecorder.ts';
 import { revokeAccess } from '../../shared/accessRevoker.ts';
+import { resolveCreemMode, isProductionMode } from '../../shared/purchaseEnvironment.ts';
 
 // Creem webhook receiver (sandbox for now; live Creem or a Paddle receiver later).
 //
@@ -16,6 +17,13 @@ import { revokeAccess } from '../../shared/accessRevoker.ts';
 // webhook secret as the key, sent in the "creem-signature" header
 // (docs.creem.io/learn/webhooks/verify-webhook-requests). This verification is never
 // skipped — without it anyone could POST a fake purchase or membership here.
+//
+// LIVE vs TEST (2026-12-03): Creem keeps the two environments completely separate, with
+// their own endpoints and their own signing secrets. CREEM_LIVE_WEBHOOK_SECRET is the
+// secret of the endpoint registered in Creem's LIVE dashboard; CREEM_WEBHOOK_SECRET is
+// the test-mode endpoint's. Which secret verifies a delivery decides its environment, and
+// an event must also report mode "prod" to be treated as live (see
+// shared/purchaseEnvironment.ts). Everything else is acknowledged and ignored.
 async function verifySignature(payload, signature, secret) {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -48,19 +56,24 @@ Deno.serve(async (req) => {
 
     const rawBody = await req.text();
     const signature = req.headers.get('creem-signature');
-    const secret = Deno.env.get('CREEM_WEBHOOK_SECRET');
+    const liveSecret = Deno.env.get('CREEM_LIVE_WEBHOOK_SECRET');
+    const testSecret = Deno.env.get('CREEM_WEBHOOK_SECRET');
 
-    if (!secret) {
-      console.error('CREEM_WEBHOOK_SECRET is not set — webhook cannot accept anything until it is configured.');
+    if (!liveSecret && !testSecret) {
+      console.error('Neither CREEM_LIVE_WEBHOOK_SECRET nor CREEM_WEBHOOK_SECRET is set — webhook cannot accept anything until one is configured.');
       return Response.json({ error: 'Webhook not configured' }, { status: 500 });
     }
     if (!signature) {
       return Response.json({ error: 'Missing creem-signature header' }, { status: 400 });
     }
 
-    const valid = await verifySignature(rawBody, signature, secret);
-    if (!valid) {
-      console.error('Creem webhook signature did not match — request rejected (not from Creem, or the secret is wrong).');
+    // Which environment signed this delivery? Live first: a test-mode delivery is signed
+    // with the test endpoint's secret, so it can never verify against the live one.
+    let environment = null;
+    if (liveSecret && await verifySignature(rawBody, signature, liveSecret)) environment = 'live';
+    else if (testSecret && await verifySignature(rawBody, signature, testSecret)) environment = 'test';
+    if (!environment) {
+      console.error('Creem webhook signature did not match either endpoint secret — request rejected (not from Creem, or the secret is wrong).');
       return Response.json({ error: 'Invalid signature' }, { status: 401 });
     }
 
@@ -74,6 +87,21 @@ Deno.serve(async (req) => {
     const eventType = event.eventType || event.type;
     const payload = event.object || event.data || event;
 
+    // Environment gate, independent of the signature. Every Creem object carries `mode`
+    // ("test" | "prod" | "sandbox" — production is "prod", NOT "live"). An event on the
+    // LIVE secret must be production; one on the test secret must not be. Anything failing
+    // the check is acknowledged and ignored, never recorded, so a stray test event can
+    // never grant live access.
+    const mode = resolveCreemMode(event);
+    if (environment === 'live' && !isProductionMode(mode)) {
+      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) verified with the LIVE secret but its mode is "${mode}" — ignored, nothing recorded.`);
+      return Response.json({ received: true, ignored: true, reason: 'not_production_mode', mode });
+    }
+    if (environment === 'test' && isProductionMode(mode)) {
+      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) is a production event but verified with the TEST secret — ignored.`);
+      return Response.json({ received: true, ignored: true, reason: 'production_event_on_test_endpoint' });
+    }
+
     // ---- Annual membership: subscription.* lifecycle events ----
     // Creem fires these for recurring (membership) products. subscription.active /
     // subscription.paid cover a new membership starting AND each annual renewal (both just
@@ -82,6 +110,12 @@ Deno.serve(async (req) => {
     // subscription.expired / subscription.paused / subscription.past_due / subscription.unpaid
     // mean access should end now.
     if (eventType && eventType.startsWith('subscription.')) {
+      // Memberships carry no environment stamp of their own, so a test subscription is
+      // never recorded at all: otherwise a sandbox renewal would grant a live membership.
+      if (environment !== 'live') {
+        console.error(`Creem subscription event ${event.id || '(no id)'} arrived on the ${environment} endpoint — not recorded, so a test subscription can never grant a live membership.`);
+        return Response.json({ received: true, ignored: true, reason: 'non_production_subscription_event' });
+      }
       const sub = payload || {};
       const customerEmail = (sub.customer?.email || sub.customer_email || '').toLowerCase().trim();
       const subscriptionId = sub.id || sub.subscription_id;
@@ -217,9 +251,10 @@ Deno.serve(async (req) => {
       productId,
       processor: 'creem',
       transactionId,
+      environment,
     });
 
-    return Response.json({ received: true, recorded: result.recorded, reason: result.reason || null });
+    return Response.json({ received: true, recorded: result.recorded, environment, reason: result.reason || null });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }

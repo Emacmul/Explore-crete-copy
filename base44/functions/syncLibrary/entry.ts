@@ -2,6 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
 import { isTokenGenuine } from '../../shared/wpToken.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
+import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 
 Deno.serve(async (req) => {
   try {
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
     // which could only ever return an empty set — and needed the WooCommerce API
     // credentials (WC_CONSUMER_KEY/SECRET) to do it.
     const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: gateEmail });
-    const eligiblePurchases = purchases.filter(p => p.status !== 'revoked');
+    const eligiblePurchases = purchases.filter(purchaseGrantsAccess);
     const ownedProductIds = new Set(eligiblePurchases.map(p => p.creem_product_id).filter(Boolean));
     const ownedWalkIds = new Set(eligiblePurchases.map(p => p.walk_id).filter(Boolean));
 

@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { verifyEmailFromToken } from '../../shared/wpToken.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
+import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 
 // Returns the set of Merchant-of-Record product IDs the calling customer has purchased.
 //
@@ -30,7 +31,7 @@ export default async function(req) {
     // treated as active.
     const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: email });
     const productIds = [...new Set(
-      purchases.filter(p => p.status !== 'revoked').map(p => p.creem_product_id).filter(Boolean)
+      purchases.filter(purchaseGrantsAccess).map(p => p.creem_product_id).filter(Boolean)
     )];
 
     return Response.json({ productIds });

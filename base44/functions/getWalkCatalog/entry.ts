@@ -7,6 +7,7 @@ import { verifyEmailFromToken, isTokenGenuine } from '../../shared/wpToken.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
+import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 
 // Anonymous-visitor write amplification (2026-11-04 review): this endpoint is reachable
 // without login and runs with the service role, so an unconditional DebugCatalogLog write
@@ -174,7 +175,7 @@ export default async function(req) {
       // but must not count as owned, or a refunded customer would keep the protected fields
       // below. Records from before that field existed have no status and are treated as active.
       const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: email });
-      ownedSet = new Set(purchases.filter(p => p.status !== 'revoked').map(p => p.creem_product_id).filter(Boolean));
+      ownedSet = new Set(purchases.filter(purchaseGrantsAccess).map(p => p.creem_product_id).filter(Boolean));
     }
 
     // Tester grants (2026-11-21): a free copy of ONE tour given to ONE person, for a tour that

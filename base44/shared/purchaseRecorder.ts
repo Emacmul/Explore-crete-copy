@@ -29,7 +29,7 @@
 // a different transaction id — is unaffected either way and always creates its own fresh
 // record.
 
-export async function recordPurchase(base44, { buyerEmail, productId, processor, transactionId, allowReactivate = false }) {
+export async function recordPurchase(base44, { buyerEmail, productId, processor, transactionId, environment = 'live', allowReactivate = false }) {
   const email = (buyerEmail || '').toLowerCase().trim();
   if (!email || !productId) {
     return { recorded: false, reason: 'missing_email_or_product' };
@@ -41,12 +41,15 @@ export async function recordPurchase(base44, { buyerEmail, productId, processor,
     : { processor, buyer_email: email, creem_product_id: productId };
 
   const existing = await base44.asServiceRole.entities.Purchase.filter(dedupeFilter);
-  const activeExisting = existing.find((p) => p.status !== 'revoked');
+  // Only a record from the SAME environment can be the same purchase: a sandbox checkout
+  // that reused a transaction id must never look like (or reactivate) a live record.
+  const sameEnvironment = existing.filter((p) => (p.environment === 'test') === (environment === 'test'));
+  const activeExisting = sameEnvironment.find((p) => p.status !== 'revoked');
   if (activeExisting) {
     return { recorded: false, reason: 'duplicate', purchase_id: activeExisting.id };
   }
 
-  const revokedExisting = existing.find((p) => p.status === 'revoked');
+  const revokedExisting = sameEnvironment.find((p) => p.status === 'revoked');
   if (revokedExisting) {
     if (!allowReactivate) {
       // Blocked, not reactivated — see the header comment above. This is the fix: an
@@ -74,6 +77,7 @@ export async function recordPurchase(base44, { buyerEmail, productId, processor,
     walk_id: walk ? walk.id : null,
     walk_name: walk ? walk.name : null,
     processor,
+    environment,
     transaction_id: transactionId || null,
     purchased_at: new Date().toISOString(),
   });
