@@ -23,7 +23,6 @@ import LanguagePicker from '@/components/ui/LanguagePicker';
 import NarrationLanguagePicker from '@/components/ui/NarrationLanguagePicker';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
-
 export default function Home() {
   const { user, logout, token } = useAuth();
   const { t, effectiveNarrationLang, narrationPref } = useLanguage();
