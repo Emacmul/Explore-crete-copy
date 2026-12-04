@@ -12,6 +12,7 @@ import WalkList from '../components/walks/WalkList';
 import WalkDetail from '../components/walks/WalkDetail';
 import UpdateInProgressModal from '../components/offline/UpdateInProgressModal';
 import { isWalkOutdated, replaceWalkOffline, preCacheWalkTiles, preCacheWalkAudio, isWalkSavedOfflineFor, removeWalkFullyOffline, getAllOfflineWalks } from '../components/offline/offlineStorage';
+import { langOf } from '@/lib/offlineKeys';
 import SplashScreen from '../components/onboarding/SplashScreen';
 import { TOUR_CATEGORIES } from '../lib/tourCategories';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@/components/ui/select';
@@ -166,14 +167,37 @@ export default function Home() {
       // phone that never reconnects, and the next app open with a connection is when the
       // withdrawal lands; that's as immediate as offline withdrawal can ever be.
       const catalogIds = new Set(walks.map(w => String(w.id)));
+      // Which narration languages this account is still served, per tour. A tour whose German
+      // was refunded keeps its English entry, so "the tour is gone" is no longer the only way
+      // a download loses its right to exist: a saved language the fresh catalogue no longer
+      // offers must go on its own, leaving the other language's download untouched.
+      const servedLangs = new Map();
+      for (const w of walks) {
+        if (w._accessible === false) continue;
+        const id = String(w.id);
+        if (!servedLangs.has(id)) servedLangs.set(id, new Set());
+        servedLangs.get(id).add(w._active_lang || 'English');
+      }
       const savedWalks = await getAllOfflineWalks();
       for (const saved of savedWalks) {
         // A saved download is keyed per narration language, so compare on the STABLE tour
         // id — otherwise every download would look unknown to the catalogue and be deleted.
         const savedId = String(saved?._family_id || saved?.id || '');
-        if (!savedId || catalogIds.has(savedId)) continue;
+        if (!savedId) continue;
         if (!(await isWalkSavedOfflineFor(savedId, user.email))) continue;
-        await removeWalkFullyOffline(savedId);
+        if (!catalogIds.has(savedId)) {
+          // The tour itself is gone from the catalogue (unpublished/deleted) — every
+          // language of it goes.
+          await removeWalkFullyOffline(savedId);
+          continue;
+        }
+        // The tour is still sold, but this particular language is no longer served to this
+        // account (a refund/chargeback on that language's product): remove exactly that
+        // language's download, so the language they still own keeps working offline.
+        const savedLang = langOf(saved);
+        if (!servedLangs.get(savedId)?.has(savedLang)) {
+          await removeWalkFullyOffline(savedId, savedLang);
+        }
       }
 
       updatingRef.current = false;

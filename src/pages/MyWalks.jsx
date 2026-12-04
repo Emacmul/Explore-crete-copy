@@ -22,18 +22,23 @@ export default function MyWalks() {
   const { t, effectiveNarrationLang } = useLanguage();
   const { token } = useAuth();
   const [selectedWalk, setSelectedWalk] = useState(null);
-  const { isDownloaded } = useOfflineWalks();
+  const { isDownloaded, offlineWalks } = useOfflineWalks();
 
   // libraryMode: the catalogue returns one entry per OWNED narration language, so a
   // customer who bought English and German sees both and can download each on its own.
   // Kept under its own query key: Home's browsing list stays one entry per tour.
-  const { data: walks = [], isLoading } = useQuery({
+  const { data: walks = [], isLoading, isError } = useQuery({
     queryKey: ['walkCatalog', token, effectiveNarrationLang, 'library'],
     queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang, libraryMode: true })).data.walks || [],
     enabled: !!token,
   });
 
-  const ownedWalks = walks.filter(w => w._accessible !== false);
+  // With no connection (or a failed library call) fall back to this account's own saved
+  // downloads: they carry the whole tour, so a tour already downloaded still lists and opens
+  // from My Library after a refresh. Losing one language's access removes only that
+  // language's download, so the other one is still here to open.
+  const libraryWalks = isError ? offlineWalks : walks;
+  const ownedWalks = libraryWalks.filter(w => w._accessible !== false);
   const walkKey = (walk) => `${walk.id}::${walk._active_lang || 'English'}`;
 
   return (
@@ -60,7 +65,7 @@ export default function MyWalks() {
               <WalkDetail
                 walk={selectedWalk}
                 onClose={() => setSelectedWalk(null)}
-                allWalks={walks}
+                allWalks={libraryWalks}
                 onSelectRelatedWalk={setSelectedWalk}
               />
             </motion.div>
