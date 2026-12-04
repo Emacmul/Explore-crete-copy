@@ -9,6 +9,7 @@
 import * as offlineStorageService from '@/lib/offlineStorageService';
 import { splitTrailRuns } from '@/lib/routeExport';
 import { ensureVerifiedClip } from '@/lib/audioIntegrity';
+import { storageKeyFor, familyIdOf, langOf } from '@/lib/offlineKeys';
 
 export const saveWalkOffline = offlineStorageService.saveWalkData;
 export const getOfflineWalk = offlineStorageService.getWalkData;
@@ -25,10 +26,13 @@ export const isWalkSavedOffline = offlineStorageService.isWalkDataSaved;
 // been downloaded by whoever used this browser before, so they're treated as the current
 // account's — keeping the original U-04 cleanup working for the owner's own login.
 export async function isWalkSavedOfflineFor(walkId, ownerEmail) {
-  const saved = await offlineStorageService.getWalkData(walkId);
-  if (!saved) return false;
+  // Every saved language of this tour counts: the question is whether THIS account may
+  // manage the tour's downloads on this device.
   const owner = (ownerEmail || '').toLowerCase().trim() || null;
-  return saved._owner_email == null || saved._owner_email === owner;
+  const all = await offlineStorageService.getAllWalkData();
+  const copies = all.filter((w) => familyIdOf(w) === walkId);
+  if (copies.length === 0) return false;
+  return copies.some((saved) => saved._owner_email == null || saved._owner_email === owner);
 }
 export const isWalkOutdated = offlineStorageService.isWalkDataOutdated;
 export const cacheTile = offlineStorageService.cacheTile;
@@ -191,12 +195,16 @@ export async function preCacheWalkAudio(walk, onProgress) {
  * place — their bounding boxes overlap between walks, so they're harmless to keep
  * and expensive to re-fetch.
  */
-export async function removeWalkFullyOffline(walkId) {
-  const walk = await offlineStorageService.getWalkData(walkId);
-  if (walk) {
-    await offlineStorageService.removeAudioUrls(collectWalkAudioUrls(walk));
+// `lang` removes ONE narration language's download; without it, every language of the tour
+// goes (used when access to the whole tour was withdrawn or refunded).
+export async function removeWalkFullyOffline(walkId, lang = null) {
+  const all = await offlineStorageService.getAllWalkData();
+  const targets = all.filter((w) => familyIdOf(w) === walkId && (lang == null || langOf(w) === lang));
+  for (const saved of targets) {
+    await offlineStorageService.removeAudioUrls(collectWalkAudioUrls(saved));
+    // `saved.id` is the stored slot key (a pre-per-language download keeps the plain tour id).
+    await offlineStorageService.removeWalkData(saved.id);
   }
-  await offlineStorageService.removeWalkData(walkId);
 }
 
 // Save a walk into its stable family slot, replacing the previous language record when the
@@ -210,8 +218,12 @@ export async function removeWalkFullyOffline(walkId) {
 // saveWalkData) so a different account signed in on the same browser later can't see or
 // select this walk's protected content offline (audit finding U-04, 2026-09-09 review).
 export async function replaceWalkOffline(walk, ownerEmail) {
-  const existing = await offlineStorageService.getWalkData(walk.id);
-  if (existing) {
+  const key = storageKeyFor(walk);
+  const existing = (await offlineStorageService.getWalkData(key))
+    // A download saved before per-language slots existed lives under the plain tour id.
+    || (await offlineStorageService.getWalkData(walk.id));
+  // Only the SAME language is a replacement — another language is a separate download.
+  if (existing && langOf(existing) === langOf(walk)) {
     const oldAudio = collectWalkAudioUrls(existing);
     // A swap is normally detected by the active-record marker changing. Downloads saved
     // before that marker existed have no _active_id, so for that legacy case fall back to
@@ -227,6 +239,11 @@ export async function replaceWalkOffline(walk, ownerEmail) {
     }
   }
   await offlineStorageService.saveWalkData(walk, ownerEmail);
+  // Migrate a legacy slot: once this language is saved under its own key, the old
+  // plain-tour-id row would otherwise linger as a duplicate.
+  if (existing && existing.id === walk.id && key !== walk.id) {
+    await offlineStorageService.removeWalkData(walk.id);
+  }
 }
 
 function sameAudioSet(a, b) {

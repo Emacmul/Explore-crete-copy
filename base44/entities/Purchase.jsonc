@@ -8,11 +8,15 @@
     },
     "creem_product_id": {
       "type": "string",
-      "description": "The product ID at the Merchant of Record that was purchased. Matched against Walk.creem_product_id to grant access \u2014 NOT a loose text match on the walk code."
+      "description": "The product ID at the Merchant of Record that was purchased. Matched against Walk.creem_product_id to grant access \u2014 NOT a loose text match on the walk code. Each narration language of a tour has its own product, so this identifies the LANGUAGE bought, not just the tour."
     },
     "walk_id": {
       "type": "string",
-      "description": "The Walk record this purchase grants access to (resolved by creem_product_id at recording time). May be null if no walk matched the product id yet (recorded anyway for support + future-proofing)."
+      "description": "The STABLE tour-family id this purchase grants access to (the master tour's own id, never a translation clone's id), resolved by creem_product_id at recording time. May be null if no tour matched the product id yet (recorded anyway for support + future-proofing)."
+    },
+    "language": {
+      "type": "string",
+      "description": "The narration language this purchase unlocks (e.g. \"English\", \"German\"), resolved from the tour record that carries the product id at recording time. One purchase = one language: buying German never unlocks the English narration of the same tour. Empty on rows recorded before per-language products existed, and on manual admin gifts \u2014 both of which are treated as covering every published language of the tour (see the entitlement checks in getWalkCatalog / syncLibrary)."
     },
     "walk_name": {
       "type": "string",
@@ -25,7 +29,7 @@
         "paddle",
         "manual"
       ],
-      "description": "How ownership was granted: creem/paddle = a real payment via that Merchant of Record; manual = an admin gifted this walk for free (birthday raffle, etc.). All three flow through the same entitlement check."
+      "description": "How ownership was granted: creem/paddle = a real payment via that Merchant of Record; manual = an admin gifted this walk for free (birthday raffle, etc.). All three flow through the same entitlement check. A manual gift is family-wide: it covers every published narration language of the tour."
     },
     "environment": {
       "type": "string",

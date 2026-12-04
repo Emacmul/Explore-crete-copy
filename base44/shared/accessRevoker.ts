@@ -50,7 +50,10 @@ export async function revokeAccess(base44, { buyerEmail, processor, productId })
       revoked: true,
       target: 'purchase',
       count: purchases.length,
-      walk_id: walks[0] ? walks[0].id : null,
+      // The STABLE family id (the master's own id), never a translation clone's id — so a
+      // dispute record points at the tour, and restoring re-grants the right language.
+      walk_id: walks[0] ? (walks[0].clone_of || walks[0].id) : null,
+      language: walks[0] ? (walks[0].target_language || 'English') : null,
       transaction_id: purchases[0] ? purchases[0].transaction_id : null,
     };
   }

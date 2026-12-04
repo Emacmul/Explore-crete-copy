@@ -15,7 +15,10 @@ export default function DownloadButton({ walk, size = 'sm', showLabel = true }) 
   // showed when a mouse hovered over it, which a phone never does (Enda, 2026-09-21).
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [progress, setProgress] = useState(0);
-  const downloaded = isDownloaded(walk.id);
+  // Per narration language: a customer who owns two languages downloads each into its own
+  // slot, so one never replaces the other.
+  const lang = walk._active_lang || 'English';
+  const downloaded = isDownloaded(walk.id, lang);
 
   const handleDownload = async (e) => {
     e.stopPropagation();
@@ -57,7 +60,7 @@ export default function DownloadButton({ walk, size = 'sm', showLabel = true }) 
     setConfirmingRemove(false);
     setPhase('removing');
     try {
-      await removeWalk(walk.id);
+      await removeWalk(walk.id, lang);
     } finally {
       setPhase('idle');
     }

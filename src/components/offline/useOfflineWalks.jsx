@@ -7,6 +7,7 @@ import {
   removeWalkFullyOffline,
 } from '@/components/offline/offlineStorage';
 import { useAuth } from '@/lib/AuthContext';
+import { familyIdOf, langOf } from '@/lib/offlineKeys';
 
 // A single event dispatched whenever the offline set changes, so every component
 // using this hook (header badge, walk cards, the detail button, My Walks) re-reads
@@ -31,7 +32,12 @@ export function useOfflineWalks() {
   // rather than guessed to belong to whoever happens to be signed in now.
   const reload = useCallback(async () => {
     const all = await offlineStorageService.getAllWalkData();
-    setOfflineWalks(ownerEmail ? all.filter(w => w._owner_email === ownerEmail) : []);
+    const mine = ownerEmail ? all.filter(w => w._owner_email === ownerEmail) : [];
+    // A stored download is keyed per narration language (see lib/offlineKeys.js). Expose the
+    // STABLE tour id as `id` again, exactly as every consumer expects, and keep the storage
+    // key beside it — so a two-language owner sees two entries for the same tour, each with
+    // its own key, without any screen having to know about the composite key.
+    setOfflineWalks(mine.map(w => ({ ...w, id: familyIdOf(w), _offline_key: w.id })));
     setLoaded(true);
   }, [ownerEmail]);
 
@@ -76,16 +82,19 @@ export function useOfflineWalks() {
     return { success: audioComplete, audio, tiles };
   }, [ownerEmail]);
 
-  const removeWalk = useCallback(async (walkId) => {
-    await removeWalkFullyOffline(walkId);
+  // `lang` targets ONE narration language's download; without it the whole tour goes.
+  const removeWalk = useCallback(async (walkId, lang = null) => {
+    await removeWalkFullyOffline(walkId, lang);
     window.dispatchEvent(new Event(SYNC_EVENT));
   }, []);
 
-  const isDownloaded = useCallback((walkId) =>
-    offlineWalks.some(w => w.id === walkId), [offlineWalks]);
+  // Matched on the stable tour id, so a pre-per-language download (keyed by the tour id
+  // alone) still counts. Pass `lang` to ask about one narration language specifically.
+  const isDownloaded = useCallback((walkId, lang = null) =>
+    offlineWalks.some(w => familyIdOf(w) === walkId && (lang == null || langOf(w) === lang)), [offlineWalks]);
 
-  const getOfflineWalk = useCallback((walkId) =>
-    offlineWalks.find(w => w.id === walkId) || null, [offlineWalks]);
+  const getOfflineWalk = useCallback((walkId, lang = null) =>
+    offlineWalks.find(w => familyIdOf(w) === walkId && (lang == null || langOf(w) === lang)) || null, [offlineWalks]);
 
   const getAllOfflineWalks = useCallback(() => offlineWalks, [offlineWalks]);
 

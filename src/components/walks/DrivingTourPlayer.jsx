@@ -38,7 +38,7 @@ import { useOfflineWalks } from '../offline/useOfflineWalks';
 const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyConfirmed = false, onClose, onStatusChange }, ref) {
   const { t } = useLanguage();
   const { isDownloaded } = useOfflineWalks();
-  const savedOffline = isDownloaded(walk.id);
+  const savedOffline = isDownloaded(walk.id, walk._active_lang);
   // Start Tour (and "Restart from here") need BOTH: saved offline (works with no signal)
   // AND the safety notes actively confirmed (a genuine, logged read, not scrolled past).
   const canStart = savedOffline && safetyConfirmed;

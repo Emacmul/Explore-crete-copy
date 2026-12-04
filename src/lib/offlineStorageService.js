@@ -10,6 +10,8 @@
  * (e.g. Capacitor Filesystem plugin) — all consumers import from here.
  */
 
+import { storageKeyFor, familyIdOf, langOf } from './offlineKeys';
+
 // --- IndexedDB configuration ---
 const DB_NAME = 'creteWalksOffline';
 const DB_VERSION = 2;
@@ -50,7 +52,16 @@ export async function saveWalkData(walk, ownerEmail) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_WALKS, 'readwrite');
-    tx.objectStore(STORE_WALKS).put({ ...walk, _savedAt: Date.now(), _owner_email: (ownerEmail || '').toLowerCase().trim() || null });
+    // ONE SLOT PER (TOUR, LANGUAGE) — see lib/offlineKeys.js. A customer who owns two
+    // narration languages keeps both downloads instead of the second replacing the first.
+    tx.objectStore(STORE_WALKS).put({
+      ...walk,
+      id: storageKeyFor(walk),
+      _family_id: familyIdOf(walk),
+      _lang: langOf(walk),
+      _savedAt: Date.now(),
+      _owner_email: (ownerEmail || '').toLowerCase().trim() || null,
+    });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -92,8 +103,11 @@ export async function isWalkDataSaved(walkId) {
 }
 
 export async function isWalkDataOutdated(serverWalk) {
-  const stored = await getWalkData(serverWalk.id);
+  // Only the SAME language's slot is comparable — a copy in another language is a separate
+  // download and must never be refreshed or deleted from this one.
+  const stored = (await getWalkData(storageKeyFor(serverWalk))) || (await getWalkData(serverWalk.id));
   if (!stored) return false;
+  if (langOf(stored) !== langOf(serverWalk)) return false;
   if (!serverWalk.updated_date) return false;
   const serverTime = new Date(serverWalk.updated_date).getTime();
   const storedTime = stored._savedAt || 0;

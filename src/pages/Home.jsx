@@ -168,7 +168,9 @@ export default function Home() {
       const catalogIds = new Set(walks.map(w => String(w.id)));
       const savedWalks = await getAllOfflineWalks();
       for (const saved of savedWalks) {
-        const savedId = String(saved?.id || '');
+        // A saved download is keyed per narration language, so compare on the STABLE tour
+        // id — otherwise every download would look unknown to the catalogue and be deleted.
+        const savedId = String(saved?._family_id || saved?.id || '');
         if (!savedId || catalogIds.has(savedId)) continue;
         if (!(await isWalkSavedOfflineFor(savedId, user.email))) continue;
         await removeWalkFullyOffline(savedId);

@@ -26,7 +26,20 @@
       "type": "boolean"
     },
     "checkout_url": {
-      "description": "Checkout URL for this product at the current Merchant of Record (Creem sandbox now, Paddle later). The in-app Buy button opens this URL, so the MoR owns the checkout page, tax collection and payment. Swapping processors = update this link.",
+      "description": "Checkout URL for THIS narration language's product at the current Merchant of Record (Creem now, Paddle later). Each narration language is sold separately, so the English master holds the English link and each translation clone holds its own language's link. The in-app Buy button opens the served language's link, so the MoR owns the checkout page, tax collection and payment. Swapping processors = update this link.",
+      "type": "string"
+    },
+    "checkout_environment": {
+      "default": "test",
+      "description": "Whether this record's Creem product id + checkout URL point at the LIVE store or a TEST/sandbox one. Defaults to 'test' so a tour never reaches the public website catalogue by accident: the public feed (getPublicReleases) only ever publishes releases whose commerce is marked 'live'. Set to 'live' only once the product and checkout link are the real, customer-facing ones.",
+      "enum": [
+        "live",
+        "test"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
       "type": "string"
     },
     "clone_of": {
@@ -38,7 +51,7 @@
       "type": "string"
     },
     "creem_product_id": {
-      "description": "The matching product's ID in Creem \u2014 used to identify which walk was purchased when a payment webhook arrives",
+      "description": "This record's own Creem product ID. Each narration language is a separate product: the English master holds the English product, each translation clone holds its own language's product. A payment webhook resolves the purchased product to this field, which is how the buyer's access is tied to exactly one language of the tour.",
       "type": "string"
     },
     "default_driving_speed_kmh": {
@@ -70,6 +83,11 @@
     "elevation_gain_m": {
       "description": "Total elevation gain in metres",
       "type": "number"
+    },
+    "exclude_from_public_feed": {
+      "default": false,
+      "description": "Master tour only: true keeps this tour out of the public website catalogue (getPublicReleases) even when a published narration with live commerce exists \u2014 for demo/test tours and anything else that must never be advertised on magicalcrete.com. It changes nothing inside the app: the tour still works normally for customers who own it.",
+      "type": "boolean"
     },
     "finished": {
       "default": false,
@@ -126,8 +144,15 @@
     },
     "price_eur": {
       "default": 12.5,
-      "description": "Purchase price for non-members, VAT included. Defaults by tour category (applied automatically when the tour type is chosen in the editor): Walk/Hike (WHT) = \u20ac12.50, Walkabout (WBT) and DriveAbout (DDV) = \u20ac24.99.",
+      "description": "Purchase price for this narration language, VAT included. Defaults by tour category (applied automatically when the tour type is chosen in the editor): Walk/Hike (WHT) = \u20ac12.50, Walkabout (WBT) and DriveAbout (DDV) = \u20ac24.99.",
       "type": "number"
+    },
+    "public_photos": {
+      "description": "Master tour only: the EXPLICITLY SELECTED photos the public website catalogue may show for this tour (magicalcrete.com's listing and Tour Details popup), as public storage URLs. Only these are ever published \u2014 the waypoint reference photos customers see inside the app are paid content and are never served to the website. Empty means the feed falls back to the single main image (image_url).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "region": {
       "description": "Region or province of Crete",

@@ -139,7 +139,13 @@ export default async function(req) {
       admin_completed: false,
       requires_review: false,
       is_sample_walk: false,
+      // PER-LANGUAGE COMMERCE (2026-12-04): a fresh clone sells its OWN language, so it
+      // starts with no product and no checkout link — never inheriting the master's English
+      // product — and in the safe "test" environment so it can't reach the public website
+      // until someone deliberately sets its real live product.
       creem_product_id: undefined,
+      checkout_url: undefined,
+      checkout_environment: 'test',
       pushback_reason: '',
       // Per Enda's system-voice-messages request: off_route_text/gps_no_signal_text/
       // gps_low_accuracy_text/speed_hint_text are real tour-design content (like

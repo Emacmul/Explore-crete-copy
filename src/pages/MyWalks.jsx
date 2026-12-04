@@ -24,15 +24,17 @@ export default function MyWalks() {
   const [selectedWalk, setSelectedWalk] = useState(null);
   const { isDownloaded } = useOfflineWalks();
 
-  // Same query key as Home.jsx's catalog fetch, so this shares the same cached data
-  // instead of re-fetching separately or risking the two screens disagreeing.
+  // libraryMode: the catalogue returns one entry per OWNED narration language, so a
+  // customer who bought English and German sees both and can download each on its own.
+  // Kept under its own query key: Home's browsing list stays one entry per tour.
   const { data: walks = [], isLoading } = useQuery({
-    queryKey: ['walkCatalog', token, effectiveNarrationLang],
-    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang })).data.walks || [],
+    queryKey: ['walkCatalog', token, effectiveNarrationLang, 'library'],
+    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang, libraryMode: true })).data.walks || [],
     enabled: !!token,
   });
 
   const ownedWalks = walks.filter(w => w._accessible !== false);
+  const walkKey = (walk) => `${walk.id}::${walk._active_lang || 'English'}`;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-amber-50">
@@ -84,15 +86,16 @@ export default function MyWalks() {
                   </p>
                   <div className="space-y-3 max-w-xl">
                     {ownedWalks.map(walk => {
-                      const downloaded = isDownloaded(walk.id);
+                      // One row per owned narration language, each with its own download.
+                      const downloaded = isDownloaded(walk.id, walk._active_lang);
                       return (
-                        <div key={walk.id} className="relative">
+                        <div key={walkKey(walk)} className="relative">
                           <div className="absolute top-3 right-10 z-10">
                             {downloaded ? <OfflineBadge /> : <DownloadButton walk={walk} size="sm" showLabel={false} />}
                           </div>
                           <WalkCard
                             walk={walk}
-                            isSelected={selectedWalk?.id === walk.id}
+                            isSelected={!!selectedWalk && walkKey(selectedWalk) === walkKey(walk)}
                             onClick={() => setSelectedWalk(walk)}
                           />
                         </div>

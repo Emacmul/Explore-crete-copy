@@ -93,7 +93,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
   const { t } = useLanguage();
   const { token } = useAuth();
   const { isDownloaded } = useOfflineWalks();
-  const savedOffline = isDownloaded(walk.id);
+  const savedOffline = isDownloaded(walk.id, walk._active_lang);
 
   // Re-check of the saved narration clips (2026-09-21). A tour saved on an earlier version, or on
   // a shaky connection, may hold clips that are cut short - the phone would play them cut short

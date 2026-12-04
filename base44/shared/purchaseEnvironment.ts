@@ -7,39 +7,36 @@
 // "prod", not "live": the public webhook docs' older samples still show "local", so only an
 // exact "prod" is ever treated as production here.
 //
-// Two independent gates therefore protect live ownership:
-//   1. creemWebhook verifies the signature against the LIVE endpoint's own secret, so a
-//      test delivery (signed with the test endpoint's secret) never gets past it.
-//   2. anything arriving on the live secret must also report mode "prod".
+// PRODUCTION RULE (2026-12-04): an event is processed only when BOTH hold —
+//   1. its signature verifies against CREEM_LIVE_WEBHOOK_SECRET (the live endpoint's own
+//      secret), and
+//   2. `mode` on the event's MAIN object is exactly "prod".
+//
+// The mode is read from the main object ONLY. There is deliberately no fallback to nested
+// objects (order / product / checkout / subscription / transaction / customer): a delivery
+// whose main object carries no mode is NOT production, even if some nested object says
+// "prod". Test deliveries write nothing at all to production — no purchases, refunds,
+// disputes or memberships — so nothing a test event carries can grant or revoke live access.
 //
 // Every Purchase then records which environment wrote it, and only a live purchase (or a
 // row written before the field existed — including manual admin gifts) counts as owned.
 
 export const CREEM_PRODUCTION_MODE = 'prod';
 
-// The environment a Creem event belongs to, read off its payload. CheckoutEntity, Refund
-// and Dispute all carry `mode` on the object itself, and on their nested order / product /
-// checkout / subscription / transaction / customer — the first one present wins. Returns
-// null when the payload carries no mode at all.
-export function resolveCreemMode(event) {
-  const payload = event?.object || event?.data || event || {};
-  const candidates = [
-    payload.mode,
-    payload.order?.mode,
-    payload.product?.mode,
-    payload.checkout?.mode,
-    payload.subscription?.mode,
-    payload.transaction?.mode,
-    payload.customer?.mode,
-    event?.mode,
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim().toLowerCase();
-  }
-  return null;
+// The event's MAIN object. Creem's envelope is { eventType, object: {...}, ... }.
+export function mainObjectOf(event: any) {
+  return event?.object || event?.data || {};
 }
 
-export function isProductionMode(mode) {
+// `mode` from the MAIN object only — no nested fallback. Returns null when absent.
+export function resolveMainObjectMode(event: any): string | null {
+  const mode = mainObjectOf(event)?.mode;
+  if (typeof mode !== 'string') return null;
+  const trimmed = mode.trim().toLowerCase();
+  return trimmed || null;
+}
+
+export function isProductionMode(mode: any): boolean {
   return mode === CREEM_PRODUCTION_MODE;
 }
 
@@ -47,7 +44,7 @@ export function isProductionMode(mode) {
 // accessRevoker.ts) never does, and neither does one recorded in the test environment. Rows
 // written before the environment field existed have no value and are live, so historic
 // purchases and manual admin gifts keep working untouched.
-export function purchaseGrantsAccess(purchase) {
+export function purchaseGrantsAccess(purchase: any): boolean {
   if (!purchase) return false;
   if (purchase.status === 'revoked') return false;
   if (purchase.environment === 'test') return false;

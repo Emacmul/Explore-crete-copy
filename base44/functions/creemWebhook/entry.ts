@@ -2,7 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { recordMembership } from '../../shared/membershipRecorder.ts';
 import { revokeAccess } from '../../shared/accessRevoker.ts';
-import { resolveCreemMode, isProductionMode } from '../../shared/purchaseEnvironment.ts';
+import { resolveMainObjectMode, isProductionMode } from '../../shared/purchaseEnvironment.ts';
 
 // Creem webhook receiver (sandbox for now; live Creem or a Paddle receiver later).
 //
@@ -87,19 +87,24 @@ Deno.serve(async (req) => {
     const eventType = event.eventType || event.type;
     const payload = event.object || event.data || event;
 
-    // Environment gate, independent of the signature. Every Creem object carries `mode`
-    // ("test" | "prod" | "sandbox" — production is "prod", NOT "live"). An event on the
-    // LIVE secret must be production; one on the test secret must not be. Anything failing
-    // the check is acknowledged and ignored, never recorded, so a stray test event can
-    // never grant live access.
-    const mode = resolveCreemMode(event);
-    if (environment === 'live' && !isProductionMode(mode)) {
-      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) verified with the LIVE secret but its mode is "${mode}" — ignored, nothing recorded.`);
-      return Response.json({ received: true, ignored: true, reason: 'not_production_mode', mode });
+    // PRODUCTION GATE (2026-12-04): a delivery is processed ONLY when its signature
+    // verified against the LIVE endpoint's secret AND `mode` on the event's MAIN object is
+    // exactly "prod". The mode is read from the main object only — never from a nested
+    // order / product / checkout / subscription / transaction / customer object — so a
+    // delivery whose main object carries no mode is refused even if something nested
+    // claims "prod".
+    //
+    // Both checks happen BEFORE any write: a test event can create no purchase, change no
+    // purchase, log no dispute and alter no membership. Nothing arriving on the test
+    // endpoint touches live data at all.
+    if (environment !== 'live') {
+      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) verified with the TEST secret — ignored, nothing written. Test deliveries never touch production data.`);
+      return Response.json({ received: true, ignored: true, reason: 'test_endpoint_event' });
     }
-    if (environment === 'test' && isProductionMode(mode)) {
-      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) is a production event but verified with the TEST secret — ignored.`);
-      return Response.json({ received: true, ignored: true, reason: 'production_event_on_test_endpoint' });
+    const mode = resolveMainObjectMode(event);
+    if (!isProductionMode(mode)) {
+      console.error(`Creem event ${event.id || '(no id)'} (${eventType}) verified with the LIVE secret but mode on the main object is "${mode}" — ignored, nothing written.`);
+      return Response.json({ received: true, ignored: true, reason: 'not_production_mode', mode });
     }
 
     // ---- Annual membership: subscription.* lifecycle events ----
@@ -110,12 +115,8 @@ Deno.serve(async (req) => {
     // subscription.expired / subscription.paused / subscription.past_due / subscription.unpaid
     // mean access should end now.
     if (eventType && eventType.startsWith('subscription.')) {
-      // Memberships carry no environment stamp of their own, so a test subscription is
-      // never recorded at all: otherwise a sandbox renewal would grant a live membership.
-      if (environment !== 'live') {
-        console.error(`Creem subscription event ${event.id || '(no id)'} arrived on the ${environment} endpoint — not recorded, so a test subscription can never grant a live membership.`);
-        return Response.json({ received: true, ignored: true, reason: 'non_production_subscription_event' });
-      }
+      // Only production deliveries reach this point (see the gate above), so a test
+      // subscription can never grant or change a live membership.
       const sub = payload || {};
       const customerEmail = (sub.customer?.email || sub.customer_email || '').toLowerCase().trim();
       const subscriptionId = sub.id || sub.subscription_id;

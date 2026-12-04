@@ -70,7 +70,11 @@ Deno.serve(async (req) => {
     const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: gateEmail });
     const eligiblePurchases = purchases.filter(purchaseGrantsAccess);
     const ownedProductIds = new Set(eligiblePurchases.map(p => p.creem_product_id).filter(Boolean));
-    const ownedWalkIds = new Set(eligiblePurchases.map(p => p.walk_id).filter(Boolean));
+    // A manual admin gift is FAMILY-WIDE: it was given for the whole tour, so it covers
+    // every published narration language (per-language products, 2026-12-04).
+    const giftedFamilyIds = new Set(
+      eligiblePurchases.filter(p => p.processor === 'manual').map(p => p.walk_id).filter(Boolean)
+    );
 
     // --- Fetch all walks, group into families, and determine what this account owns ---
     // Service role: no Base44 user session exists (auth is via WordPress JWT).
@@ -124,10 +128,8 @@ Deno.serve(async (req) => {
 
     for (const [familyId, fam] of families) {
       const master = originalsById.get(familyId) || fam.original || null;
-      const ownedByPurchase = !!(master?.creem_product_id && ownedProductIds.has(master.creem_product_id))
-        || ownedWalkIds.has(familyId);
       const isSample = master?.is_sample_walk === true;
-      if (!isSample && !ownedByPurchase) continue;
+      const familyGifted = giftedFamilyIds.has(familyId);
 
       // Languages this family is customer-visible in, and the record to serve teasers
       // from: snapshot first, legacy fallback — English preference, then alphabetical,
@@ -146,15 +148,33 @@ Deno.serve(async (req) => {
       }
 
       const langs = new Set([...snapshotLangs.keys(), ...legacyByLang.keys()]);
-      if (langs.size === 0) continue; // owned, but nothing published in any language yet
+      if (langs.size === 0) continue; // nothing published in any language yet
 
-      let served = null;
-      for (const l of ['English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
+      const recordFor = (l) => {
         const version = snapshotLangs.get(l);
-        if (version) { served = version.content || {}; break; }
-        const legacy = legacyByLang.get(l);
-        if (legacy) { served = legacy; break; }
-      }
+        if (version) return version.content || {};
+        return legacyByLang.get(l) || null;
+      };
+      // PER-LANGUAGE OWNERSHIP (2026-12-04): a purchase covers exactly the language whose
+      // product id it carries. A manual admin gift, or a free sample, covers the whole tour.
+      const productFor = (l) => {
+        const rec = recordFor(l);
+        if (rec?.creem_product_id) return rec.creem_product_id;
+        return l === 'English' ? (master?.creem_product_id || null) : null;
+      };
+      const ownedLangs = [...langs].filter((l) => {
+        if (isSample || familyGifted) return true;
+        const pid = productFor(l);
+        return !!(pid && ownedProductIds.has(pid));
+      });
+      if (ownedLangs.length === 0) continue;
+
+      // Teaser from the first OWNED language: English preference, then alphabetical.
+      const orderedOwned = [
+        ...(ownedLangs.includes('English') ? ['English'] : []),
+        ...ownedLangs.filter(l => l !== 'English').sort((a, b) => a.localeCompare(b)),
+      ];
+      const served = recordFor(orderedOwned[0]);
       if (!served) continue;
 
       const code = master?.code || served.code || '';
@@ -169,9 +189,11 @@ Deno.serve(async (req) => {
         duration_hours: served.duration_hours,
         image_url: served.image_url,
         is_sample_walk: isSample,
-        region: served.region
+        region: served.region,
+        language: orderedOwned[0] || 'English',
+        owned_languages: orderedOwned
       });
-      if (code && ownedByPurchase) purchasedCodes.push(code);
+      if (code && !isSample) purchasedCodes.push(code);
     }
 
     return Response.json({

@@ -7,6 +7,18 @@
 // receiver (with its own signature verification) feeding into this same function —
 // not new ownership logic.
 //
+// PER-LANGUAGE PRODUCTS (2026-12-04): every narration language of a tour is its own
+// product, stored on the tour record that carries that narration (the English master for
+// English, the translation clone for its own language). So the record resolved from the
+// product id tells us BOTH the tour family and the language bought:
+//   - walk_id  = the STABLE family id (the master's id) — never a clone's own id, so
+//                library/entitlement code keys on something that survives republishing;
+//   - language = that record's narration language, so a refund can revoke exactly the
+//                language it applies to and nothing else.
+// A product id that matches no tour yet is still recorded (walk_id/language null), so
+// support can see the payment and access starts working the moment the product id is
+// attached to a tour.
+//
 // Idempotent: processors (Creem included) can redeliver the same webhook, so we dedupe
 // by (processor, transaction_id); if a transaction id isn't available we fall back to
 // (buyer_email + product_id) so a repeat still can't create a second record for the
@@ -61,20 +73,22 @@ export async function recordPurchase(base44, { buyerEmail, productId, processor,
       revoked_at: null,
       purchased_at: new Date().toISOString(),
     });
-    return { recorded: true, walk_id: revokedExisting.walk_id || null, reactivated: true };
+    return { recorded: true, walk_id: revokedExisting.walk_id || null, language: revokedExisting.language || null, reactivated: true };
   }
 
-  // Resolve which walk this product grants access to — matched by the walk's
-  // creem_product_id field (not a loose text match on the code). The purchase is
-  // recorded even if no walk matches yet, so support can still see "someone paid for
-  // product X" and access works the moment a walk is created with that product id.
+  // Resolve which tour record this product belongs to — matched by creem_product_id (not a
+  // loose text match on the code). That record is the master for English, or the
+  // translation clone for any other language, so it also tells us the language bought.
   const walks = await base44.asServiceRole.entities.Walk.filter({ creem_product_id: productId });
   const walk = walks[0];
+  const familyId = walk ? (walk.clone_of || walk.id) : null;
+  const language = walk ? (walk.target_language || 'English') : null;
 
   await base44.asServiceRole.entities.Purchase.create({
     buyer_email: email,
     creem_product_id: productId,
-    walk_id: walk ? walk.id : null,
+    walk_id: familyId,
+    language,
     walk_name: walk ? walk.name : null,
     processor,
     environment,
@@ -82,5 +96,5 @@ export async function recordPurchase(base44, { buyerEmail, productId, processor,
     purchased_at: new Date().toISOString(),
   });
 
-  return { recorded: true, walk_id: walk ? walk.id : null };
+  return { recorded: true, walk_id: familyId, language };
 }

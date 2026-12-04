@@ -20,7 +20,7 @@ const difficultyColors = {
 
 export default function WalkCard({ walk, onClick, isSelected, accessible = true }) {
   const { isDownloaded } = useOfflineWalks();
-  const downloaded = isDownloaded(walk.id);
+  const downloaded = isDownloaded(walk.id, walk._active_lang);
   const locked = accessible === false && !walk.is_sample_walk;
   const { t, lang } = useLanguage();
   const tourLang = getTourLanguage(walk);

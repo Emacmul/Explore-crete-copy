@@ -169,13 +169,20 @@ export default async function(req) {
     // Owned product ids by email. Entitlement is decided HERE, by the ORIGINAL's product id
     // — a clone is never a separate sellable product, so owning the original grants every
     // language version of it.
+    // PER-LANGUAGE PRODUCTS (2026-12-04): each narration language is its own product, so a
+    // purchase unlocks exactly the language whose product id it carries. A manual admin gift
+    // (processor 'manual') is the exception — it was given for the whole tour, so it covers
+    // every published language, exactly as it always has.
     let ownedSet = new Set();
+    let giftedFamilyIds = new Set();
     if (email && !sessionRevoked) {
       // A revoked purchase (refund/chargeback — see accessRevoker.ts) is kept in the table
       // but must not count as owned, or a refunded customer would keep the protected fields
       // below. Records from before that field existed have no status and are treated as active.
       const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: email });
-      ownedSet = new Set(purchases.filter(purchaseGrantsAccess).map(p => p.creem_product_id).filter(Boolean));
+      const usable = purchases.filter(purchaseGrantsAccess);
+      ownedSet = new Set(usable.map(p => p.creem_product_id).filter(Boolean));
+      giftedFamilyIds = new Set(usable.filter(p => p.processor === 'manual').map(p => p.walk_id).filter(Boolean));
     }
 
     // Tester grants (2026-11-21): a free copy of ONE tour given to ONE person, for a tour that
@@ -265,9 +272,9 @@ export default async function(req) {
     for (const [familyId, fam] of families) {
       const metaOriginal = originalsById.get(familyId) || null;
 
+      const emitted = []; // one listing per entry — My Library emits one per owned language
       let out;
       let isDraftPreview = false;
-      let served = null; // customer path: { lang, kind, content, version }
 
       if (isAdmin) {
         // ---- Admin draft preview: UNCHANGED behaviour (see header) — working records,
@@ -301,6 +308,9 @@ export default async function(req) {
           ...(fam.original ? ['English'] : []),
           ...fam.clones.map(c => c.target_language).filter(Boolean),
         ]));
+        // An admin can open every language, so "owned" is simply everything available.
+        out._owned_langs = out._available_langs;
+        emitted.push({ out, isDraftPreview });
       } else {
         // ---- Customer: per-(family, language) pair, snapshot first, legacy fallback ----
         const snapshotLangs = versionsByFamily.get(familyId) || new Map();
@@ -326,52 +336,102 @@ export default async function(req) {
 
         const langs = new Set([...snapshotLangs.keys(), ...legacyByLang.keys()]);
         if (langs.size === 0) continue;
-        // Real priority list, same as before the cutover: the caller's narration
-        // preference, then English, then every other available language alphabetically —
-        // give up ONLY if nothing is published in any language at all.
-        const order = [];
-        for (const l of [narrationLang, 'English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
-          if (!order.includes(l)) order.push(l);
-        }
-        for (const l of order) {
+
+        // Resolve ONE language to the record customers are served for that pair.
+        const resolveLang = (l) => {
           const version = snapshotLangs.get(l);
-          if (version) { served = { lang: l, kind: 'published', content: version.content || {}, version }; break; }
+          if (version) return { lang: l, kind: 'published', content: version.content || {}, version };
           const legacy = legacyByLang.get(l);
           if (legacy) {
             // 'tester' = only here because of a tester grant, not because it is published —
             // kept a distinct kind so it is never logged as a legacy-fallback pair.
             const testerOnly = testerGranted && !isWalkPublic(legacy);
-            served = { lang: l, kind: testerOnly ? 'tester' : 'legacy', content: legacy, version: null };
-            break;
+            return { lang: l, kind: testerOnly ? 'tester' : 'legacy', content: legacy, version: null };
           }
-        }
-        if (!served) continue;
-        if (served.kind === 'legacy') {
-          legacyFallbackPairs.push(`${metaOriginal ? (metaOriginal.code || familyId) : familyId}/${served.lang}`);
+          return null;
+        };
+
+        // PER-LANGUAGE COMMERCE (2026-12-04): the product id and checkout link belong to the
+        // SERVED LANGUAGE's own record — the master for English, the translation clone for
+        // every other language. There is deliberately no cross-language fallback: a language
+        // without its own product is simply not for sale yet. English falls back to the
+        // master because the master IS the English record in the normal case (this only
+        // covers an English clone that was never given its own product).
+        const productFor = (r) => {
+          if (!r) return null;
+          if (r.content?.creem_product_id) return r.content.creem_product_id;
+          return r.lang === 'English' ? (metaOriginal?.creem_product_id || null) : null;
+        };
+        const checkoutFor = (r) => {
+          if (!r) return null;
+          if (r.content?.checkout_url) return r.content.checkout_url;
+          return r.lang === 'English' ? (metaOriginal?.checkout_url || null) : null;
+        };
+
+        const familyGifted = testerGranted || giftedFamilyIds.has(familyId);
+        const ownedLangs = [...langs].filter((l) => {
+          if (familyGifted) return true;
+          const pid = productFor(resolveLang(l));
+          return !!(pid && ownedSet.has(pid));
+        });
+
+        // Which languages to emit:
+        //  - My Library (libraryMode) asks for one entry per OWNED language, so a customer
+        //    who bought two languages sees both and can download both.
+        //  - Browsing keeps one entry per tour: the caller's preference when they own it,
+        //    else their preference as a teaser, else English, else alphabetical.
+        let toEmit;
+        if (body.libraryMode === true) {
+          toEmit = ownedLangs;
+        } else {
+          const order = [];
+          for (const l of [narrationLang, 'English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
+            if (!order.includes(l)) order.push(l);
+          }
+          const preferred = order.find((l) => ownedLangs.includes(l)) || order.find((l) => resolveLang(l));
+          toEmit = preferred ? [preferred] : [];
         }
 
-        out = { ...served.content };
-        out._active_lang = served.lang;
-        if (served.kind === 'published') {
-          // A published version is live by definition, whatever its source record's flags
-          // say now (the source may have been edited or unpublished since) — this is what
-          // keeps Home's listing filter and the frontend badges correct for customers.
-          out.approved = true;
-          // A new version auto-refreshes offline downloads: updated_date is the version's
-          // publish time, and _active_id the version id, so an offline copy made from v1 is
-          // replaced in the same slot the moment v2 is served (see offlineStorage.jsx's
-          // marker-swap check).
-          out.updated_date = served.version.published_at || served.version.status_changed_at || null;
-          out._active_id = served.version.id;
-        } else {
-          out._active_id = served.content.id;
-          // A tester-granted draft is listed for its tester exactly like a published tour
-          // (Home keeps approved !== false), while the record itself stays unapproved for
-          // everyone else and is never for sale.
-          if (served.kind === 'tester') out.approved = true;
+        for (const lang of toEmit) {
+          const served = resolveLang(lang);
+          if (!served) continue;
+          if (served.kind === 'legacy') {
+            legacyFallbackPairs.push(`${metaOriginal ? (metaOriginal.code || familyId) : familyId}/${served.lang}`);
+          }
+
+          const entryOut = { ...served.content };
+          entryOut._active_lang = served.lang;
+          if (served.kind === 'published') {
+            // A published version is live by definition, whatever its source record's flags
+            // say now (the source may have been edited or unpublished since) — this is what
+            // keeps Home's listing filter and the frontend badges correct for customers.
+            entryOut.approved = true;
+            // A new version auto-refreshes offline downloads: updated_date is the version's
+            // publish time, and _active_id the version id, so an offline copy made from v1 is
+            // replaced in the same slot the moment v2 is served (see offlineStorage.jsx's
+            // marker-swap check).
+            entryOut.updated_date = served.version.published_at || served.version.status_changed_at || null;
+            entryOut._active_id = served.version.id;
+          } else {
+            entryOut._active_id = served.content.id;
+            // A tester-granted draft is listed for its tester exactly like a published tour
+            // (Home keeps approved !== false), while the record itself stays unapproved for
+            // everyone else and is never for sale.
+            if (served.kind === 'tester') entryOut.approved = true;
+          }
+          entryOut._available_langs = [...langs].sort((a, b) => a.localeCompare(b));
+          entryOut._owned_langs = ownedLangs;
+          entryOut.creem_product_id = productFor(served);
+          entryOut.checkout_url = checkoutFor(served);
+          entryOut.price_eur = served.content?.price_eur ?? (served.lang === 'English' ? (metaOriginal?.price_eur ?? null) : null);
+          entryOut.is_sample_walk = served.content?.is_sample_walk ?? (served.lang === 'English' ? (metaOriginal?.is_sample_walk === true) : false);
+          emitted.push({ out: entryOut, isDraftPreview: false });
         }
-        out._available_langs = [...langs].sort((a, b) => a.localeCompare(b));
       }
+
+      for (const entry of emitted) {
+      const out = entry.out;
+      const isDraftPreview = entry.isDraftPreview;
 
       // Stable identity: the catalog record's id IS the original's id, so the library, the
       // offline downloads and the "is it downloaded" check all key on a value that never
@@ -381,13 +441,14 @@ export default async function(req) {
       out._family_id = familyId;
       out._is_draft_preview = isDraftPreview;
 
-      // Pricing, checkout and product id belong to the ORIGINAL — a clone is never a separate
-      // sellable product (point 1: one purchase per tour, not per language), and commerce is
-      // always read live so a price change needs no republish.
-      out.creem_product_id = metaOriginal?.creem_product_id ?? out.creem_product_id ?? null;
-      out.price_eur = metaOriginal?.price_eur ?? out.price_eur;
-      out.checkout_url = metaOriginal?.checkout_url ?? out.checkout_url;
-      out.is_sample_walk = metaOriginal?.is_sample_walk ?? out.is_sample_walk ?? false;
+      // Commerce is per SERVED LANGUAGE (2026-12-04). The customer branch already set these
+      // from the pair's own record; the admin branch carries the working record's own
+      // fields. English falls back to the master's values, because the master IS the English
+      // record in the normal case. Always read live, so a price change needs no republish.
+      out.creem_product_id = out.creem_product_id || (out._active_lang === 'English' ? (metaOriginal?.creem_product_id || null) : null);
+      out.checkout_url = out.checkout_url || (out._active_lang === 'English' ? (metaOriginal?.checkout_url || null) : null);
+      out.price_eur = out.price_eur ?? (out._active_lang === 'English' ? (metaOriginal?.price_eur ?? null) : null);
+      out.is_sample_walk = out.is_sample_walk ?? (out._active_lang === 'English' ? (metaOriginal?.is_sample_walk === true) : false);
 
       // Per Enda (follow-up 180): the map "icon"/marker for a walk must sit at WP1 (the
       // walk's own first waypoint), not at the free-typed/auto-derived start_lat/start_lng.
@@ -413,7 +474,8 @@ export default async function(req) {
       const accessible = out.is_sample_walk === true
         || !!(out.creem_product_id && ownedSet.has(out.creem_product_id))
         || isDraftPreview
-        || testerFamilyIds.has(familyId);
+        || testerFamilyIds.has(familyId)
+        || giftedFamilyIds.has(familyId);
       if (!accessible) {
         // Allowlist enforcement (finding U1): drop everything not explicitly public —
         // never a delete-list again, so a future forgotten field can't re-open the leak.
@@ -424,6 +486,7 @@ export default async function(req) {
       }
       out._accessible = accessible;
       walks.push(out);
+      }
     }
 
     if (!isAdmin && legacyFallbackPairs.length > 0) {

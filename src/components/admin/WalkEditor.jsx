@@ -1050,6 +1050,11 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
       elevation_gain_m: recalculatedElevationGainM,
       default_driving_speed_kmh: form.default_driving_speed_kmh ? Number(form.default_driving_speed_kmh) : undefined,
       price_eur: form.price_eur ? Number(form.price_eur) : undefined,
+      // Commerce flags for the public website feed (2026-12-04). Default 'test' keeps a
+      // tour out of the website until someone deliberately marks the link live.
+      checkout_environment: form.checkout_environment || 'test',
+      exclude_from_public_feed: form.exclude_from_public_feed === true,
+      public_photos: (form.public_photos || []).filter(Boolean),
       start_lat: Number(form.start_lat),
       start_lng: Number(form.start_lng),
     };
@@ -2221,7 +2226,36 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               <div className="mt-3">
                 <Label className="text-slate-400 text-xs mb-1.5 block">Checkout URL (Merchant of Record)</Label>
                 <Input value={form.checkout_url || ''} onChange={e => set('checkout_url', e.target.value)} placeholder="https://creem.io/checkout/..." className="bg-slate-700 border-slate-600 text-white" />
-                <p className="text-xs text-slate-500 mt-1">The product's checkout link at the MoR (Creem sandbox now). The in-app Buy button opens this. Swapping to Paddle later = paste the Paddle checkout link here.</p>
+                <p className="text-xs text-slate-500 mt-1">This LANGUAGE's product checkout link at the MoR. Each narration language is sold separately, so the master holds the English link and each translation clone holds its own. Swapping to Paddle later = paste the Paddle checkout link here.</p>
+              </div>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <Label className="text-slate-400 text-xs mb-1.5 block">Checkout environment</Label>
+                  <Select value={form.checkout_environment || 'test'} onValueChange={(v) => set('checkout_environment', v)}>
+                    <SelectTrigger className="bg-slate-700 border-slate-600 text-white"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="test">Test / sandbox — never on the website</SelectItem>
+                      <SelectItem value="live">Live — real customer checkout</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-slate-500 mt-1">Only a LIVE checkout can appear in the public website catalogue.</p>
+                </div>
+                <div className="flex items-center pt-6">
+                  <label className="flex items-center gap-2 text-sm text-slate-300">
+                    <Checkbox checked={form.exclude_from_public_feed === true} onCheckedChange={(v) => set('exclude_from_public_feed', v === true)} />
+                    Keep this tour off the public website
+                  </label>
+                </div>
+              </div>
+              <div className="mt-3">
+                <Label className="text-slate-400 text-xs mb-1.5 block">Public website photos (one URL per line)</Label>
+                <AutoGrowTextarea
+                  value={(form.public_photos || []).join('\n')}
+                  onChange={e => set('public_photos', e.target.value.split('\n'))}
+                  placeholder="https://… (leave empty to use the main image)"
+                  className="bg-slate-700 border-slate-600 text-white font-mono text-xs min-h-[60px]"
+                />
+                <p className="text-xs text-slate-500 mt-1">Only these photos are shown on magicalcrete.com — the waypoint photos stay inside the app.</p>
               </div>
             </div>
             )}
