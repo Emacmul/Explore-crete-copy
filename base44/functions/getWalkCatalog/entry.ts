@@ -83,6 +83,10 @@ const PUBLIC_CATALOG_FIELDS = [
   // identity + catalog machinery (set/derived in this function)
   'id', 'created_date', 'updated_date',
   '_family_id', '_active_id', '_active_lang', '_available_langs', '_is_draft_preview',
+  // The caller's OWN entitlement summary (which languages of this tour they may play). Needed
+  // on a teaser entry too: with a narration language selected, the served entry can be a
+  // language they don't own while they still own — and must keep downloaded — another one.
+  '_owned_langs',
   'marker_lat', 'marker_lng',
   // listing card + paywall teasers
   'name', 'code', 'description', 'image_url', 'region', 'main_interest', 'difficulty',
@@ -378,8 +382,13 @@ export default async function(req) {
         // Which languages to emit:
         //  - My Library (libraryMode) asks for one entry per OWNED language, so a customer
         //    who bought two languages sees both and can download both.
-        //  - Browsing keeps one entry per tour: the caller's preference when they own it,
-        //    else their preference as a teaser, else English, else alphabetical.
+        //  - Browsing keeps one entry per tour. A language the customer has EXPLICITLY picked
+        //    (narrationExplicit) always wins when that language is published, even if they
+        //    already own a different one: owning German must never override a choice of
+        //    English. The chosen version is served as-is, and when it isn't bought yet it
+        //    arrives as a teaser carrying ITS OWN product id and checkout link, so the Buy
+        //    button on screen buys the language on screen. Without an explicit pick the old
+        //    preference stands (a language they own first, then their default, then English).
         let toEmit;
         if (body.libraryMode === true) {
           toEmit = ownedLangs;
@@ -388,7 +397,10 @@ export default async function(req) {
           for (const l of [narrationLang, 'English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
             if (!order.includes(l)) order.push(l);
           }
-          const preferred = order.find((l) => ownedLangs.includes(l)) || order.find((l) => resolveLang(l));
+          const explicitPick = body.narrationExplicit === true && resolveLang(narrationLang) ? narrationLang : null;
+          const preferred = explicitPick
+            || order.find((l) => ownedLangs.includes(l))
+            || order.find((l) => resolveLang(l));
           toEmit = preferred ? [preferred] : [];
         }
 

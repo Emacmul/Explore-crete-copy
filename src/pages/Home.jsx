@@ -25,7 +25,11 @@ import { useLanguage } from '@/lib/i18n/LanguageContext';
 
 export default function Home() {
   const { user, logout, token } = useAuth();
-  const { t, effectiveNarrationLang } = useLanguage();
+  const { t, effectiveNarrationLang, narrationPref } = useLanguage();
+  // True only when the customer picked a narration language themselves (the picker's
+  // "match my app language" option clears it). The catalogue then serves THAT language even
+  // if they own a different one, so a teaser for it can carry its own Buy button.
+  const narrationExplicit = !!narrationPref;
   const [isLoading, setIsLoading] = useState(true);
   const [selectedWalk, setSelectedWalk] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -92,8 +96,8 @@ export default function Home() {
   // (they log in through WordPress only). The server decides entitlement by email; the
   // browser never sees protected fields for walks it doesn't own.
   const { data: walks = [], isLoading: walksLoading, refetch: refetchWalks, isFetching: walksRefreshing } = useQuery({
-    queryKey: ['walkCatalog', token, effectiveNarrationLang],
-    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang })).data.walks || [],
+    queryKey: ['walkCatalog', token, effectiveNarrationLang, narrationExplicit],
+    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang, narrationExplicit })).data.walks || [],
     enabled: !!user && !!token,
   });
 
@@ -125,8 +129,14 @@ export default function Home() {
         // destroy the other account's offline tour; the check below only ever touches a
         // copy this very account saved, and each owner's own login cleans up their own.
         if (serverWalk._accessible === false) {
+          // Scoped to the language ON SCREEN (per-language commerce): this entry is the
+          // customer's SELECTED narration language, which can be one they don't own while
+          // they still own — and must keep — a different language of the same tour. Removing
+          // the whole tour here would delete the download they paid for just because they
+          // looked at another language. The withdrawal catch-up below handles a tour whose
+          // last owned language is gone.
           if (await isWalkSavedOfflineFor(serverWalk.id, user.email)) {
-            await removeWalkFullyOffline(serverWalk.id);
+            await removeWalkFullyOffline(serverWalk.id, serverWalk._active_lang || 'English');
           }
           continue;
         }
@@ -167,16 +177,20 @@ export default function Home() {
       // phone that never reconnects, and the next app open with a connection is when the
       // withdrawal lands; that's as immediate as offline withdrawal can ever be.
       const catalogIds = new Set(walks.map(w => String(w.id)));
-      // Which narration languages this account is still served, per tour. A tour whose German
-      // was refunded keeps its English entry, so "the tour is gone" is no longer the only way
-      // a download loses its right to exist: a saved language the fresh catalogue no longer
-      // offers must go on its own, leaving the other language's download untouched.
+      // Which narration languages this account may still play, per tour — built from
+      // _owned_langs (what they own), NOT from whichever language browse mode happened to
+      // serve: with a language selected, the served entry can be a teaser for a language they
+      // don't own while another language of the same tour is still paid for and must keep its
+      // download. A tour whose German was refunded therefore loses only German; a tour they no
+      // longer own at all keeps an empty set, so every language of it goes.
       const servedLangs = new Map();
       for (const w of walks) {
-        if (w._accessible === false) continue;
         const id = String(w.id);
         if (!servedLangs.has(id)) servedLangs.set(id, new Set());
-        servedLangs.get(id).add(w._active_lang || 'English');
+        const set = servedLangs.get(id);
+        for (const l of (w._owned_langs || [])) set.add(l);
+        // A free sample is playable in whatever language it is served in.
+        if (w._accessible !== false && w.is_sample_walk === true) set.add(w._active_lang || 'English');
       }
       const savedWalks = await getAllOfflineWalks();
       for (const saved of savedWalks) {
@@ -212,8 +226,10 @@ export default function Home() {
     // reason — see the comment there): only a copy THIS account downloaded is removed;
     // another account's saved copy of this walk on the same phone stays where it is.
     if (walk._accessible === false) {
+      // Only THIS language's download is stale — the customer may own another language of
+      // the same tour, and that download stays exactly where it is.
       if (await isWalkSavedOfflineFor(walk.id, user.email)) {
-        await removeWalkFullyOffline(walk.id);
+        await removeWalkFullyOffline(walk.id, walk._active_lang || 'English');
       }
       setSelectedWalk(walk);
       setShowDetail(true);
