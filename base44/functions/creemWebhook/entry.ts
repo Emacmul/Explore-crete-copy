@@ -263,7 +263,7 @@ Deno.serve(async (req) => {
     // reward problem must never fail or fail-and-retry this webhook.
     let reward = null;
     try {
-      reward = await maybeGrantTourReward(base44.asServiceRole, customerEmail);
+      reward = await maybeGrantTourReward(base44, customerEmail);
     } catch (rewardError) {
       console.error('Free-tour reward check failed (purchase recorded regardless):', rewardError?.message || rewardError);
     }

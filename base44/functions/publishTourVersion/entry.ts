@@ -146,7 +146,7 @@ export default async function (req: Request): Promise<Response> {
       // AFTER the response so publishing is never slowed or failed by it; each retry takes
       // its own per-customer lock, so this can never double-grant.
       waitUntil(
-        fulfilPendingTourRewards(svc).catch((e: any) =>
+        fulfilPendingTourRewards(base44).catch((e: any) =>
           console.error('Pending free-tour rewards retry failed:', e?.message || e)),
       );
 

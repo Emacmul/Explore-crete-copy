@@ -20,7 +20,7 @@ export default async function (req: Request): Promise<Response> {
     const email = String(body?.email || '').toLowerCase().trim();
     if (!email) return Response.json({ error: 'email is required' }, { status: 400 });
 
-    const result = await maybeGrantTourReward(base44.asServiceRole, email);
+    const result = await maybeGrantTourReward(base44, email);
     return Response.json(result);
   } catch (error: any) {
     return Response.json({ error: error?.message || String(error) }, { status: 500 });

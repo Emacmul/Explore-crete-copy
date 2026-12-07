@@ -93,7 +93,8 @@ export function pickRewardTour(candidates: any[]): any | null {
 
 // Tours this customer may be given: published in `language`, sellable in that language,
 // in the pool's categories, and not already accessible to them.
-export async function eligibleRewardTours(svc: any, { email, pool, language }: any): Promise<any[]> {
+export async function eligibleRewardTours(client: any, { email, pool, language }: any): Promise<any[]> {
+  const svc = client.asServiceRole;
   const [walksRaw, versions, purchases, testerGrants] = await Promise.all([
     svc.entities.Walk.list('-created_date', 500),
     svc.entities.PublishedTour.filter({ status: 'active' }),
@@ -159,7 +160,8 @@ export function rewardTransactionId(email: string, familyId: string, language: s
 }
 
 // Try to fulfil one reward row. Safe to call repeatedly.
-export async function fulfilTourReward(svc: any, reward: any) {
+export async function fulfilTourReward(client: any, reward: any) {
+  const svc = client.asServiceRole;
   if (!reward || !reward.id) return { rewarded: false, reason: 'missing_reward' };
   if (reward.status === 'granted') return { rewarded: false, reason: 'already_rewarded', reward_id: reward.id };
 
@@ -205,14 +207,14 @@ export async function fulfilTourReward(svc: any, reward: any) {
 
   await svc.entities.TourReward.update(reward.id, { attempts, last_attempt_at: now, last_result: 'attempting' });
 
-  const candidates = await eligibleRewardTours(svc, { email, pool, language });
+  const candidates = await eligibleRewardTours(client, { email, pool, language });
   const pick = pickRewardTour(candidates);
   if (!pick) {
     await svc.entities.TourReward.update(reward.id, { last_result: 'no_eligible_tour' });
     return { rewarded: false, reason: 'no_eligible_tour', reward_id: reward.id, pool, language };
   }
 
-  const grant = await recordPurchase(svc, {
+  const grant = await recordPurchase(client, {
     buyerEmail: email,
     productId: pick.product_id,
     processor: 'reward',
@@ -255,7 +257,8 @@ export async function fulfilTourReward(svc: any, reward: any) {
 
 // Called after every recorded (live) tour purchase: creates the reward row the first time a
 // customer reaches the threshold, then fulfils it. Serialized per customer by the lock.
-export async function maybeGrantTourReward(svc: any, buyerEmail: string) {
+export async function maybeGrantTourReward(client: any, buyerEmail: string) {
+  const svc = client.asServiceRole;
   const email = String(buyerEmail || '').toLowerCase().trim();
   if (!email) return { rewarded: false, reason: 'missing_email' };
 
@@ -269,7 +272,7 @@ export async function maybeGrantTourReward(svc: any, buyerEmail: string) {
       if (reward.status === 'granted') {
         return { rewarded: false, reason: 'already_rewarded', reward_id: reward.id };
       }
-      return await fulfilTourReward(svc, reward);
+      return await fulfilTourReward(client, reward);
     }
 
     const purchases = await svc.entities.Purchase.filter({ buyer_email: email });
@@ -316,7 +319,7 @@ export async function maybeGrantTourReward(svc: any, buyerEmail: string) {
       description: `Free-tour reward earned on the ${REWARD_THRESHOLD}rd qualifying live purchase.`,
     });
 
-    return await fulfilTourReward(svc, created);
+    return await fulfilTourReward(client, created);
   } finally {
     await releasePairLock(svc, `tour-reward:${email}`, REWARD_LOCK_KEY, token);
   }
@@ -326,12 +329,12 @@ export async function maybeGrantTourReward(svc: any, buyerEmail: string) {
 // the one thing that can turn an empty pool into an eligible tour. Each retry goes back
 // through maybeGrantTourReward, so it takes the same per-customer lock and can never double
 // grant. Bounded so a large backlog can't run away.
-export async function fulfilPendingTourRewards(svc: any, limit = 25) {
-  const pending = await svc.entities.TourReward.filter({ status: 'pending' }).catch(() => []);
+export async function fulfilPendingTourRewards(client: any, limit = 25) {
+  const pending = await client.asServiceRole.entities.TourReward.filter({ status: 'pending' }).catch(() => []);
   const results: any[] = [];
   for (const reward of (Array.isArray(pending) ? pending : []).slice(0, limit)) {
     try {
-      results.push(await maybeGrantTourReward(svc, reward.buyer_email));
+      results.push(await maybeGrantTourReward(client, reward.buyer_email));
     } catch (error: any) {
       results.push({ rewarded: false, reason: 'error', reward_id: reward.id, error: error?.message || String(error) });
     }
