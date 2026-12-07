@@ -17,6 +17,7 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+
     const email = String(body?.email || '').toLowerCase().trim();
     if (!email) return Response.json({ error: 'email is required' }, { status: 400 });
 
