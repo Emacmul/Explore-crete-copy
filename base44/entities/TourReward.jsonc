@@ -1,0 +1,145 @@
+{
+  "name": "TourReward",
+  "type": "object",
+  "properties": {
+    "buyer_email": {
+      "type": "string",
+      "description": "Customer this reward belongs to (lowercased). ONE row per customer, ever \u2014 the row is created the moment a third qualifying live purchase is seen, before any access is granted, so it is also the idempotency anchor that stops repeated or simultaneous Creem webhook deliveries from issuing a second reward."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "granted"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "pending",
+      "description": "pending = the reward is earned but no eligible tour was available yet (empty pool, or nothing published in the required language the customer doesn't own) \u2014 it keeps its original category + language criteria and is retried automatically whenever a tour is published or the customer's purchases are next processed. granted = a free tour has been granted and appears in My Library."
+    },
+    "pool_categories": {
+      "type": "string",
+      "description": "The reward pool decided by the categories of the customer's first three qualifying purchases, comma-separated (e.g. \"WHT\", \"WBT\" or \"WHT,WBT,DDV\"). Fixed at creation so a pending reward always keeps its original criteria."
+    },
+    "reward_language": {
+      "type": "string",
+      "description": "The narration language of the third qualifying purchase. The reward tour must be published in this language, and the grant unlocks exactly this language."
+    },
+    "qualifying_tours": {
+      "type": "array",
+      "description": "Snapshot of the first three qualifying purchases (live Creem payments, still active) that earned this reward, oldest first.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "description": "Stable tour-family id of the purchased tour."
+          },
+          "name": {
+            "type": "string",
+            "description": "Tour name at the time the reward was earned."
+          },
+          "category": {
+            "type": "string",
+            "description": "Tour category of that purchase: WHT, WBT or DDV."
+          },
+          "language": {
+            "type": "string",
+            "description": "Narration language purchased."
+          },
+          "product_id": {
+            "type": "string",
+            "description": "The Creem product id that was paid for."
+          },
+          "purchased_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When that purchase was recorded."
+          }
+        }
+      }
+    },
+    "granted_walk_id": {
+      "type": "string",
+      "description": "Stable tour-family id of the tour given away, once granted."
+    },
+    "granted_walk_code": {
+      "type": "string",
+      "description": "Snapshot of the granted tour's code, for admin reference."
+    },
+    "granted_walk_name": {
+      "type": "string",
+      "description": "Snapshot of the granted tour's name, for admin reference."
+    },
+    "granted_category": {
+      "type": "string",
+      "description": "Category of the granted tour."
+    },
+    "granted_language": {
+      "type": "string",
+      "description": "Language of the granted tour (the language of the third qualifying purchase)."
+    },
+    "granted_product_id": {
+      "type": "string",
+      "description": "Creem product id of the granted language \u2014 the same id the resulting Purchase row carries, which is what makes the tour show up in My Library."
+    },
+    "granted_purchase_id": {
+      "type": "string",
+      "description": "The Purchase row (processor 'reward') that actually carries the access."
+    },
+    "granted_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the reward was granted."
+    },
+    "attempts": {
+      "type": "number",
+      "default": 0,
+      "description": "How many times fulfilment has been attempted (a pending reward is retried on later publishes and webhook deliveries)."
+    },
+    "last_attempt_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When fulfilment was last attempted."
+    },
+    "last_result": {
+      "type": "string",
+      "description": "Outcome of the last attempt: created, attempting, granted, no_eligible_tour \u2014 for admin troubleshooting."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "buyer_email",
+    "status",
+    "pool_categories",
+    "reward_language"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

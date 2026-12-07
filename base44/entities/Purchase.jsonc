@@ -27,9 +27,10 @@
       "enum": [
         "creem",
         "paddle",
-        "manual"
+        "manual",
+        "reward"
       ],
-      "description": "How ownership was granted: creem/paddle = a real payment via that Merchant of Record; manual = an admin gifted this walk for free (birthday raffle, etc.). All three flow through the same entitlement check. A manual gift is family-wide: it covers every published narration language of the tour."
+      "description": "How ownership was granted: creem/paddle = a real payment via that Merchant of Record; manual = an admin gifted this walk for free (birthday raffle, etc.); reward = the free tour a customer earned with their third qualifying paid purchase (see shared/tourReward.ts). All four flow through the same entitlement check. A manual gift is family-wide: it covers every published narration language of the tour. A reward covers exactly the one language it was granted for. Only 'creem' rows count toward earning a reward."
     },
     "environment": {
       "type": "string",
@@ -45,7 +46,7 @@
     },
     "transaction_id": {
       "type": "string",
-      "description": "Order/checkout ID from the processor \u2014 used to dedupe redelivered webhooks so a repeat delivery never creates a duplicate record. Null for manual grants (deduped by email + product id instead)."
+      "description": "Order/checkout ID from the processor \u2014 used to dedupe redelivered webhooks so a repeat delivery never creates a duplicate record. Null for manual grants (deduped by email + product id instead). A reward grant uses a deterministic id (tour-reward:email:family:language) so a retried reward can never grant a second tour."
     },
     "purchased_at": {
       "type": "string",

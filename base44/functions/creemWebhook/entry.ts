@@ -3,6 +3,7 @@ import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { recordMembership } from '../../shared/membershipRecorder.ts';
 import { revokeAccess } from '../../shared/accessRevoker.ts';
 import { resolveMainObjectMode, isProductionMode } from '../../shared/purchaseEnvironment.ts';
+import { maybeGrantTourReward } from '../../shared/tourReward.ts';
 
 // Creem webhook receiver (sandbox for now; live Creem or a Paddle receiver later).
 //
@@ -255,7 +256,19 @@ Deno.serve(async (req) => {
       environment,
     });
 
-    return Response.json({ received: true, recorded: result.recorded, environment, reason: result.reason || null });
+    // Third-purchase free-tour reward (see shared/tourReward.ts). Runs on every delivery,
+    // including a redelivery, because that is exactly the retry path for a reward that was
+    // still pending — but it can never issue a second reward (one row per customer, taken
+    // under a per-customer lock). Best-effort: the purchase above is already recorded, so a
+    // reward problem must never fail or fail-and-retry this webhook.
+    let reward = null;
+    try {
+      reward = await maybeGrantTourReward(base44.asServiceRole, customerEmail);
+    } catch (rewardError) {
+      console.error('Free-tour reward check failed (purchase recorded regardless):', rewardError?.message || rewardError);
+    }
+
+    return Response.json({ received: true, recorded: result.recorded, environment, reason: result.reason || null, reward });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }

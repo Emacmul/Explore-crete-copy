@@ -10,6 +10,8 @@ import {
 // Per-(master tour, language) mutual exclusion — see shared/publishLock.ts's header
 // for the zero-actives race this closes (concurrency fix, 2026-09-25).
 import { acquirePairLock, releasePairLock } from '../../shared/publishLock.ts';
+import { waitUntil } from 'base44:runtime';
+import { fulfilPendingTourRewards } from '../../shared/tourReward.ts';
 
 // Publish a new customer-facing version of one tour in one language (published-versions
 // plan). Admins/Super Admins only. Takes a SOURCE Walk record (the English master, or a
@@ -138,6 +140,15 @@ export default async function (req: Request): Promise<Response> {
       // Rule 4 — retire every other active version for THIS pair only (single bulk write).
       // Also self-heals any leftover anomaly from a previously interrupted action.
       const retired = await normalizeActiveVersion(svc, familyId, language, created.id);
+
+      // A new publication is the one thing that can turn an empty free-tour reward pool into
+      // an eligible tour (see shared/tourReward.ts), so retry every pending reward. Runs
+      // AFTER the response so publishing is never slowed or failed by it; each retry takes
+      // its own per-customer lock, so this can never double-grant.
+      waitUntil(
+        fulfilPendingTourRewards(svc).catch((e: any) =>
+          console.error('Pending free-tour rewards retry failed:', e?.message || e)),
+      );
 
       return Response.json({
         ok: true,
