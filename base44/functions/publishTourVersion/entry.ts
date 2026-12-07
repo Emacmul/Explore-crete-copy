@@ -38,6 +38,7 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ error: 'Admin access required.' }, { status: 403 });
     }
 
+
     const { source_walk_id, preview_confirmed } = body || {};
     if (!source_walk_id) {
       return Response.json({ error: 'source_walk_id is required.' }, { status: 400 });
