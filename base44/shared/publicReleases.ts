@@ -8,9 +8,13 @@
 // A release is eligible only when ALL of these hold:
 //   - it is the ACTIVE published version for its pair (drafts, withdrawn and superseded
 //     versions are therefore never listed);
-//   - its source tour record carries BOTH a Creem product id and a checkout URL;
-//   - that record's checkout_environment is "live" (a sandbox link can never be published);
 //   - the master tour is not flagged exclude_from_public_feed (demo/test tours).
+//
+// It does NOT have to be on sale yet (2026-12-08): a published narration is advertised on
+// the website ahead of its Creem product, and its checkout_url / creem_product_id stay null
+// until live commerce details exist. Commerce is all-or-nothing — when a source record
+// carries either field, it must carry BOTH and its checkout_environment must be "live", so a
+// half-filled record or a sandbox/test checkout link is still never published.
 //
 // The returned listing is an explicit allowlist of public fields — never the version
 // snapshot wholesale — so narration scripts, narration audio, waypoint photos, the route,
@@ -90,14 +94,21 @@ export function buildPublicReleases({ walks, versions, category = null, limit = 
 
     // Commerce belongs to the release's OWN source record (the master for English, the
     // translation clone otherwise). English may fall back to the master, which is the
-    // English record in the normal case. No cross-language fallback: a language without its
-    // own product is not sellable, so it is not listed.
+    // English record in the normal case. No cross-language fallback.
     const english = version.language === 'English';
     const productId = source?.creem_product_id || (english ? (master.creem_product_id || null) : null);
     const checkoutUrl = source?.checkout_url || (english ? (master.checkout_url || null) : null);
     const checkoutEnvironment = source?.checkout_environment || (english ? (master.checkout_environment || null) : null);
-    if (!productId || !checkoutUrl) continue;       // both live CREEM fields required
-    if (checkoutEnvironment !== 'live') continue;   // never publish a test checkout link
+
+    // Listed published-but-not-yet-on-sale: both fields stay null until live commerce exists.
+    let saleProductId = null;
+    let saleCheckoutUrl = null;
+    if (productId || checkoutUrl) {
+      if (!productId || !checkoutUrl) continue;     // half-filled commerce is never published
+      if (checkoutEnvironment !== 'live') continue; // never publish a test checkout link
+      saleProductId = productId;
+      saleCheckoutUrl = checkoutUrl;
+    }
 
     const firstPublished = firstByPair.get(`${version.family_id}||${version.language}`);
 
@@ -118,9 +129,9 @@ export function buildPublicReleases({ walks, versions, category = null, limit = 
       distance_km: content.distance_km ?? null,
       duration_hours: content.duration_hours ?? null,
       elevation_gain_m: content.elevation_gain_m ?? null,
-      price_eur: content.price_eur ?? (english ? (master.price_eur ?? null) : null),
-      creem_product_id: productId,
-      checkout_url: checkoutUrl,
+      price_eur: content.price_eur ?? (master.price_eur ?? null),
+      creem_product_id: saleProductId,
+      checkout_url: saleCheckoutUrl,
       // Original publication date for this language — never moves on edit/republish.
       published_at: firstPublished ? new Date(firstPublished).toISOString() : null,
       latest_version_published_at: version.published_at || null,
