@@ -28,7 +28,6 @@ export default async function (req) {
       return Response.json({ error: `Unknown category "${body.category}"` }, { status: 400 });
     }
 
-
     const svc = base44.asServiceRole;
     const [walks, versions] = await Promise.all([
       svc.entities.Walk.list('-created_date', 1000),
