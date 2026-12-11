@@ -29,7 +29,7 @@ import { MAX_WAYPOINT_IMAGES, compressImage } from '@/lib/waypointImages';
 import { buildImportedWaypoints } from '@/lib/gpxWaypoints';
 import { toast } from '@/components/ui/use-toast';
 import { buildTourBackupZip } from '@/lib/tourBackupZip';
-import { DEFAULT_SAFETY_NOTES } from '@/lib/defaultSafetyNotes';
+import { DEFAULT_SAFETY_NOTES, WALK_SAFETY_NOTES } from '@/lib/defaultSafetyNotes';
 import SystemMessagesPanel from './SystemMessagesPanel';
 import { DEFAULT_INTERESTS, INTEREST_ICON_MAP } from '@/lib/interestIcons';
 import InterestIcon from '@/components/ui/InterestIcon';
@@ -1675,6 +1675,14 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                   // Walkabout and Driving Tour (both VAT included). Selecting/changing the
                   // type sets this default; the admin can still override the field below.
                   set('price_eur', defaultPriceForCategory(v));
+                  // Safety Notes follows the type too, same idea as the price default: a
+                  // Walk/Hike starts with the walk-specific list (Enda, 2026-12-11), the
+                  // other types with the general shared one. Only ever replaces an
+                  // UNTOUCHED default — text the admin has written is never overwritten.
+                  const currentSafety = (form.safety_notes || '').trim();
+                  if (!currentSafety || currentSafety === DEFAULT_SAFETY_NOTES.trim() || currentSafety === WALK_SAFETY_NOTES.trim()) {
+                    set('safety_notes', v === 'WHT' ? WALK_SAFETY_NOTES : DEFAULT_SAFETY_NOTES);
+                  }
                 }}
               >
                 <SelectTrigger className={`bg-slate-700 text-white ${!form.tour_category ? 'border-amber-500/70 focus-visible:ring-amber-500' : 'border-slate-600'}`}>

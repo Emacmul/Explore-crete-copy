@@ -14,6 +14,27 @@
 // Per Enda: downloading the tour isn't just good advice, it's compulsory — the Start
 // button is disabled until it's done (see WalkDetail.jsx/DrivingTourPlayer.jsx's
 // canStart) — so this says so plainly, not just "recommended".
+// Walk/Hike (WHT) ONLY — the updated list Enda sent (2026-12-11). A brand-new Walk/Hike
+// starts with THIS instead of the general list below (see WalkEditor's Route Type
+// selector), because a walk is a different day out from a WalkAbout or a DriveAbout: it
+// needs boots, water and the "Stay Safe Offline" download, and none of the driving advice.
+// Never used for WBT/DDV, which keep DEFAULT_SAFETY_NOTES.
+export const WALK_SAFETY_NOTES = `Wear sturdy, closed shoes with good grip.
+
+Bring at least 1 litre of water per person, especially from May to September.
+
+Check the weather before you set out, and turn back if it gets worse.
+
+You'll need to download the tour before you can do it. Mobile signal is patchy in many parts of Crete. The tour won't start until you tap "Stay Safe Offline", which downloads it for you.
+
+Tell someone your planned route and when you expect to be back.
+
+Take extra care on uneven ground, in gorges, near cliffs, and on wet or loose rock.
+
+In an emergency, call 112. It's the EU-wide emergency number, and it works from any phone, even outside your own network.
+
+Under Greek law, you can be charged for the cost of a search and rescue operation. So don't set out unprepared!`;
+
 export const DEFAULT_SAFETY_NOTES = `Wear sturdy, closed shoes with good grip — even on WalkAbouts in town.
 
 Carry a minimum of 2 litres of water per person, especially between May and September.
