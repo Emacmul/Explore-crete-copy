@@ -12,7 +12,8 @@
 //    appear in the file — matched by that permanent uid alone, never by position, code
 //    or text;
 //  - each waypoint's caption lines must number exactly its photos;
-//  - no title and no description may be empty.
+//  - no title may be empty; a description may be empty (WalkAbouts and DriveAbouts have
+//    none), but a description that had text may never be emptied.
 //
 // It replaces ONLY title, description, narration and captions. Codes, coordinates, order,
 // images, audio, prices and every other setting are carried through untouched — the new

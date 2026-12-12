@@ -422,7 +422,8 @@ ${JSON.stringify(payload)}`,
             }
             if (!parsedScripts) {
               // The model sometimes returns a different number of scripts than it was given.
-              // Retry the SAME slice first — nothing may ever be dropped silently — then
+              // Retry the SAME slice first — nothing may ever be dropped silently, and a
+              // malformed answer is never saved — then
               // shrink to one script at a time, so one bad answer can't hold up the rest of
               // the tour. A single script that still comes back wrong is skipped and
               // reported, never saved as empty.
