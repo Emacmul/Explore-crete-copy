@@ -15,13 +15,17 @@ export const AUDIO_LOCK_MESSAGE =
 
 export const AUDIO_LOCK_TITLE = 'Audio comes after the text import';
 
-// True for a WalkAbout/DriveAbout whose edited text file has not been imported yet.
-// A Walk/Hike has no audio at all, so it is never locked; a tour that has already been
-// imported once stays unlocked (its texts are settled — corrections can always be
-// imported again, and a second import simply re-unlocks nothing new).
+// True for a NEW translation clone of a WalkAbout/DriveAbout whose edited text file has not
+// been imported yet. Per Enda (2026-12-12): the lock is for clones made from now on only —
+// every existing tour, English masters included, stays unlocked, because their texts and
+// audio were already settled before this rule existed. So a master (no clone_of) is never
+// locked, and a Walk/Hike has no audio at all to lock. A clone that has already been
+// imported once stays unlocked (its texts are settled — corrections can always be imported
+// again, and a second import simply re-unlocks nothing new).
 export function isAudioLocked(walk) {
   if (!walk) return false;
   const category = walk.tour_category;
   if (category !== 'WBT' && category !== 'DDV') return false;
+  if (!walk.clone_of) return false;
   return walk.has_text_import !== true;
 }
