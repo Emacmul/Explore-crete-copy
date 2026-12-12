@@ -214,6 +214,39 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         else errors.push(`${t.field}: ${r.reason?.message || r.reason}`);
       });
 
+      // The three batched calls below (stops, photo captions, narration) each send ONE
+      // request per slice, and each of those can land on a Groq minute whose 8,000-token
+      // budget the tour-level burst above has already spent — or come back refused for any
+      // other reason. The old code only ever read `.translated_waypoints` /
+      // `.translated_captions` off the response: a refusal carries `{ error }` instead, so
+      // the batch was quietly skipped, no error was recorded, and the clone kept the
+      // master's English stops and captions with nothing on screen to say why (Enda's
+      // French clone, 2026-12-12). This retries the SAME slice until Groq's own "try again
+      // in Xs" has passed, and reports the failure if it truly cannot be translated —
+      // nothing is skipped silently and nothing is translated twice.
+      const invokeTranslationWithRetry = async (payload, attempts = 4) => {
+        let lastMessage = '';
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          try {
+            const res = await base44.functions.invoke('translateScript', { ...payload, ...narrAuth });
+            const refusal = res?.data?.error;
+            if (!refusal) return res;
+            lastMessage = String(refusal);
+          } catch (err) {
+            lastMessage = String(err?.response?.data?.error || err?.message || '');
+          }
+          // Only a rate limit is worth waiting out — a refused key or a malformed answer
+          // would fail again identically, so report that straight away instead of leaving
+          // the narrator staring at a spinner for another minute.
+          const rateLimited = /rate.?limit|too many requests|try again in|429/i.test(lastMessage);
+          if (!rateLimited || attempt === attempts - 1) break;
+          const asked = lastMessage.match(/try again in ([0-9.]+)s/i);
+          const waitMs = asked ? Math.ceil(parseFloat(asked[1]) * 1000) + 1500 : 15000 * (attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 70000)));
+        }
+        throw new Error(lastMessage || 'The translation service did not answer.');
+      };
+
       // Every stop's title and short description, in ONE batched call (Enda, 2026-12-12):
       // a walk can carry 25+ stops and a DriveAbout 100+, so a call per stop walked straight
       // into Groq's per-minute limit — which is why driving-tour stops were skipped here
@@ -228,14 +261,13 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         let total = null;
         let guard = 0;
         while (total === null || fromIndex < total) {
-          const stopRes = await base44.functions.invoke('translateScript', {
+          const stopRes = await invokeTranslationWithRetry({
             field: 'waypoint_texts',
             walkId: current.id,
             target_language: lang,
             apiKey: myApiKeys?.groq_api_key,
             apiKey2: myApiKeys?.groq_api_key_2,
             fromIndex,
-            ...narrAuth,
           });
           const batch = stopRes?.data?.translated_waypoints;
           if (!Array.isArray(batch) || batch.length === 0) break;
@@ -263,6 +295,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         }
       } catch (err) {
         console.error('Stop translation failed (clone unaffected):', err);
+        errors.push(`the stops: ${err?.message || err}`);
       }
 
       // Photo captions (Enda, 2026-12-12, section 2.3): the reference photos are shared
@@ -273,13 +306,12 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // other field here: on failure the English captions stay and the narrator can
       // correct them by hand.
       try {
-        const captionRes = await base44.functions.invoke('translateScript', {
+        const captionRes = await invokeTranslationWithRetry({
           field: 'image_captions',
           walkId: current.id,
           target_language: lang,
           apiKey: myApiKeys?.groq_api_key,
           apiKey2: myApiKeys?.groq_api_key_2,
-          ...narrAuth,
         });
         const translatedCaptions = captionRes?.data?.translated_captions;
         if (Array.isArray(translatedCaptions) && translatedCaptions.length > 0) {
@@ -298,6 +330,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         }
       } catch (err) {
         console.error('Caption translation failed (clone unaffected):', err);
+        errors.push(`the photo captions: ${err?.message || err}`);
       }
 
       // Narration scripts (Enda, 2026-12-12): the narration IS the text the audio is made
@@ -312,14 +345,13 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         let total = null;
         let guard = 0;
         while (total === null || fromIndex < total) {
-          const narrationRes = await base44.functions.invoke('translateScript', {
+          const narrationRes = await invokeTranslationWithRetry({
             field: 'waypoint_narrations',
             walkId: current.id,
             target_language: lang,
             apiKey: myApiKeys?.groq_api_key,
             apiKey2: myApiKeys?.groq_api_key_2,
             fromIndex,
-            ...narrAuth,
           });
           const batch = narrationRes?.data?.translated_narrations;
           if (!Array.isArray(batch) || batch.length === 0) break;
@@ -340,6 +372,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         }
       } catch (err) {
         console.error('Narration translation failed (clone unaffected):', err);
+        errors.push(`the narration scripts: ${err?.message || err}`);
       }
 
       // Save everything in ONE call — one network round trip, one setWalks update, no flicker.
@@ -349,7 +382,11 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         setWalks((prev) => prev.map(w => w.id === current.id ? current : w));
       }
       if (errors.length) {
-        toast({ variant: 'destructive', title: 'Some translations need retrying', description: 'Open the tour and use each "Translate" button to finish the fields that did not auto-translate. Existing translations and edits are preserved.' });
+        toast({
+          variant: 'destructive',
+          title: 'Some texts could not be translated',
+          description: `${errors.slice(0, 3).join(' · ')}. Those are still in English — open the tour and use its "Translate" buttons to finish them. Everything else was translated and saved.`,
+        });
       }
     } catch (err) {
       console.error('Clone auto-translation failed:', err);
