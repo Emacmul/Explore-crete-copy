@@ -1436,7 +1436,22 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               above). */}
           {form.id && (
             dirty
-              ? <span className="flex items-center gap-1.5 text-xs font-medium text-amber-400 bg-amber-900/20 border border-amber-700/40 rounded-full px-2.5 py-1"><AlertTriangle className="w-3 h-3" /> Unsaved changes — click Save Route</span>
+              // The notice is now the save control itself (Enda, 2026-12-12): the old
+              // pill only told him something was unsaved and left him to find a Save
+              // Route button on the current tab — which the Narration & Simulate tab
+              // doesn't even have. Clicking this saves the whole tour from any tab, the
+              // same action as every tab's own Save Route button. It is NOT disabled when
+              // the tour can't be saved yet, so the click explains what's still missing
+              // (handleSave's "Cannot save yet" toast) instead of doing nothing.
+              ? <Button
+                  onClick={triggerSave}
+                  disabled={saving}
+                  size="sm"
+                  className="gap-1.5 text-xs font-medium text-amber-300 bg-amber-900/20 border border-amber-700/50 hover:bg-amber-800/40 hover:text-amber-200 rounded-full px-2.5 h-7 disabled:opacity-60"
+                >
+                  {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                  Unsaved changes - Click here to save
+                </Button>
               : <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-400 bg-emerald-900/20 border border-emerald-700/40 rounded-full px-2.5 py-1"><CheckCircle2 className="w-3 h-3" /> All changes saved</span>
           )}
           {form.clone_of && (
