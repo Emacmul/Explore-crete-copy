@@ -1,5 +1,4 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { verifyPassword } from '../../shared/passwordHash.ts';
 // Per Enda / Base44 support: complements the chunking/pacing below — if a single write in
 // a chunk still hits a real 429 despite the pacing, it now gets retried automatically
 // instead of being recorded straight away as a permanent per-key failure. See
@@ -15,9 +14,12 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // and a hand-corrected one are indistinguishable once saved, which is the point: seeding just
 // gives a narrator something real to start correcting from instead of raw English.
 //
-// Auth mirrors saveTranslation exactly (narrator, admin or super_admin via email+narrToken/
-// narrPassword, or a genuine Base44 admin session for platform-level tooling) since
-// this is the same write, just batched.
+// Auth mirrors saveTranslation exactly (narrator, admin or super_admin via email+narrToken,
+// or a genuine Base44 admin session for platform-level tooling) since this is the same
+// write, just batched — and, like saveTranslation, it accepts NO raw password: this
+// endpoint has no attempt counter of its own, so a password path would be an unthrottled
+// guessing oracle (security scan, 2026-12-12). narrLogin is the only place a password is
+// verified, and it locks the account after five wrong tries.
 //
 // Chunk size/pacing (per Enda, thinking ahead to several narrators auto-translating at
 // once): Base44's own published limits are per-app, not per-narrator-clone — narrators
@@ -35,7 +37,7 @@ export default async function(req) {
   try {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
     const body = await req.json();
-    const { lang, entries, email, narrPassword, narrToken } = body || {};
+    const { lang, entries, email, narrToken } = body || {};
 
     if (!lang || !entries || typeof entries !== 'object' || Array.isArray(entries) || Object.keys(entries).length === 0) {
       return Response.json({ error: 'lang and a non-empty entries object are required' }, { status: 400 });
@@ -49,7 +51,7 @@ export default async function(req) {
     } catch { /* no Base44 session — fall through to the narrator path */ }
 
     if (!authorizedEmail) {
-      if (!email || (!narrPassword && !narrToken)) {
+      if (!email || !narrToken) {
         return Response.json({ error: 'Not authorized' }, { status: 403 });
       }
       const normalized = String(email).trim().toLowerCase();
@@ -61,11 +63,7 @@ export default async function(req) {
       }
       const tokenValid = narrToken && u.narr_session_token && String(u.narr_session_token) === String(narrToken)
         && u.narr_session_expires_at && new Date(u.narr_session_expires_at).getTime() > Date.now();
-      // Passwords are now stored hashed (see passwordHash.ts / narrLogin.ts) — this
-      // still verifies correctly against either a hashed or a not-yet-migrated
-      // plain-text row, same as narrLogin itself.
-      const passwordValid = !tokenValid && narrPassword && u.password && (await verifyPassword(String(narrPassword), String(u.password))).valid;
-      if (!tokenValid && !passwordValid) {
+      if (!tokenValid) {
         return Response.json({ error: 'Not authorized' }, { status: 403 });
       }
       authorizedEmail = u.email;

@@ -1,5 +1,4 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { verifyPassword } from '../../shared/passwordHash.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
 // see withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
@@ -9,25 +8,29 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // over the hardcoded baseline in src/lib/i18n by the LanguageProvider, so a correction
 // goes live for every customer on next app load.
 //
-// Authorization — three paths, because the back end is reached different ways:
+// Authorization — two paths, both proving identity with a credential that was itself
+// verified once, elsewhere:
 //  - Narrator, Admin or Super Admin (all hats authenticate identically now — a backend password
 //    checked by narrLogin, NOT a Base44 platform login): a session token issued by
 //    narrLogin at the moment the password was genuinely verified — this is what lets
 //    them save repeatedly without re-entering the password each time, without ever
 //    skipping the actual password check itself (that check just happened once, at
 //    login, not here).
-//  - Narrator/admin email + password directly — kept as a fallback for any caller that
-//    doesn't have a session token for some reason.
 //  - base44.auth.me() with a genuine Base44 'admin' role — kept only for platform-level
 //    admin tooling (the builder's own session, internal scripts); human admins normally
 //    arrive through the session-token path above.
+// There is deliberately NO email + raw password path here any more (security scan,
+// 2026-12-12): this endpoint has no attempt counter of its own, so accepting a password
+// directly made it an unthrottled guessing oracle against narrator/admin accounts. The
+// password is verified in exactly one place — narrLogin — which locks the account after
+// five wrong tries; every caller in the app sends its session token here anyway.
 // Runs as the service role so it can read AppUser (narrator auth) and write Translation
 // records regardless of the caller's session.
 export default async function(req) {
   try {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
     const body = await req.json();
-    const { key, lang, value, mode, email, narrPassword, narrToken } = body || {};
+    const { key, lang, value, mode, email, narrToken } = body || {};
 
     if (!key || !lang) {
       return Response.json({ error: 'key and lang are required' }, { status: 400 });
@@ -41,7 +44,7 @@ export default async function(req) {
     } catch { /* no Base44 session — fall through to the narrator path */ }
 
     if (!authorizedEmail) {
-      if (!email || (!narrPassword && !narrToken)) {
+      if (!email || !narrToken) {
         return Response.json({ error: 'Not authorized' }, { status: 403 });
       }
       const normalized = String(email).trim().toLowerCase();
@@ -55,11 +58,7 @@ export default async function(req) {
       }
       const tokenValid = narrToken && u.narr_session_token && String(u.narr_session_token) === String(narrToken)
         && u.narr_session_expires_at && new Date(u.narr_session_expires_at).getTime() > Date.now();
-      // Passwords are now stored hashed (see passwordHash.ts / narrLogin.ts) — this
-      // still verifies correctly against either a hashed or a not-yet-migrated
-      // plain-text row, same as narrLogin itself.
-      const passwordValid = !tokenValid && narrPassword && u.password && (await verifyPassword(String(narrPassword), String(u.password))).valid;
-      if (!tokenValid && !passwordValid) {
+      if (!tokenValid) {
         return Response.json({ error: 'Not authorized' }, { status: 403 });
       }
       authorizedEmail = u.email;
