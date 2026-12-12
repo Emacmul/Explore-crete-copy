@@ -300,6 +300,48 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         console.error('Caption translation failed (clone unaffected):', err);
       }
 
+      // Narration scripts (Enda, 2026-12-12): the narration IS the text the audio is made
+      // from, so a clone must arrive with it translated too — never left in the master's
+      // English. The backend translates a bounded slice of stops per call (a script is far
+      // longer than a title and description together), so this walks forward until every
+      // stop with a script is done. Best-effort like everything else here: on failure the
+      // master's script stays, and the Admin can still correct it through the text export.
+      try {
+        const translatedNarrations = [];
+        let fromIndex = 0;
+        let total = null;
+        let guard = 0;
+        while (total === null || fromIndex < total) {
+          const narrationRes = await base44.functions.invoke('translateScript', {
+            field: 'waypoint_narrations',
+            walkId: current.id,
+            target_language: lang,
+            apiKey: myApiKeys?.groq_api_key,
+            apiKey2: myApiKeys?.groq_api_key_2,
+            fromIndex,
+            ...narrAuth,
+          });
+          const batch = narrationRes?.data?.translated_narrations;
+          if (!Array.isArray(batch) || batch.length === 0) break;
+          total = Number(narrationRes?.data?.total ?? 0);
+          translatedNarrations.push(...batch);
+          fromIndex = Number(narrationRes?.data?.next_index ?? fromIndex + batch.length);
+          guard += 1;
+          if (guard > 60) break;
+        }
+        if (translatedNarrations.length > 0) {
+          const baseWaypoints = patch.waypoints || current.waypoints || [];
+          const nextWaypoints = baseWaypoints.map(wp => ({ ...wp }));
+          for (const narration of translatedNarrations) {
+            const wp = nextWaypoints[narration.index];
+            if (wp && String(narration.text || '').trim()) wp.narration_script = narration.text;
+          }
+          patch.waypoints = nextWaypoints;
+        }
+      } catch (err) {
+        console.error('Narration translation failed (clone unaffected):', err);
+      }
+
       // Save everything in ONE call — one network round trip, one setWalks update, no flicker.
       if (Object.keys(patch).length > 0) {
         const saveResponse = await callWalkFn('saveWalkForBackend', { id: current.id, patch });

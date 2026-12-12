@@ -174,13 +174,13 @@ export default async function(req) {
       gps_low_accuracy_audio_url: '',
       speed_hint_audio_url: '',
       trail_path: (original.trail_path || []).map((p: any) => ({ ...p })),
-      // Per Enda's report (via Anoushka's first end-to-end run-through): a fresh
-      // translation clone must start "virgin" for narration content — never carrying
-      // over the master's English script or audio. A narrator gets the English
-      // source as a separate file from Enda and brings it in themselves through the
-      // Translate Script panel (Import File -> pick "Translate to" -> Translate &
-      // Load) — narration_script must be empty until they actually do that, not
-      // pre-filled with the master's English text.
+      // The narration script (the exact text the audio is made from) DOES come along,
+      // as the translation source: "Clone and translate" translates it into the target
+      // language in the same run that translates the titles, descriptions and captions
+      // (Enda, 2026-12-12), so a fresh clone arrives with a real script an Admin can
+      // correct in the Word text export before any audio is generated. No audio is
+      // carried over — see audio_clip_url below — and the master's own record is never
+      // touched: this is a copy.
       //
       // waypoint_done and final_audio_applied both track completion of THIS clone's
       // own narration work specifically, so a freshly-cloned waypoint has done
@@ -204,7 +204,7 @@ export default async function(req) {
       // which nobody has asked for.
       waypoints: (original.waypoints || []).map((w: any) => ({
         ...w,
-        narration_script: '',
+        narration_script: String(w.narration_script || ''),
         audio_clip_url: '',
         trigger_audio: false,
         waypoint_done: false,

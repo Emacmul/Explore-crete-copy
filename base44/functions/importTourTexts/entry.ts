@@ -1,7 +1,8 @@
 // importTourTexts — the Import / Undo half of the tour text round trip (Enda, 2026-12-12).
 //
-// The Admin downloads "Export texts" from a tour, edits titles / descriptions / captions
-// in Word, and uploads it again. This function is the ONLY place that writes those texts.
+// The Admin downloads "Export texts" from a tour, edits titles / descriptions / narration /
+// captions in Word, and uploads it again. This function is the ONLY place that writes those
+// texts.
 //
 // Rules it enforces, all or nothing (any failure changes nothing at all):
 //  - the file's [TOUR ID] must be this exact tour's record id;
@@ -13,9 +14,11 @@
 //  - each waypoint's caption lines must number exactly its photos;
 //  - no title and no description may be empty.
 //
-// It replaces ONLY title, description and captions. Codes, coordinates, order, images,
-// audio, prices and every other setting are carried through untouched — the new
-// waypoints array is the stored one with just those three things written over.
+// It replaces ONLY title, description, narration and captions. Codes, coordinates, order,
+// images, audio, prices and every other setting are carried through untouched — the new
+// waypoints array is the stored one with just those four things written over. A file
+// exported before the Narration section existed carries no narration for a stop, and that
+// stop's stored script is then left exactly as it is.
 //
 // Before the write it stores the previous texts in a TourTextImport row, which is what
 // "Undo last import" puts back, and what the "Create audio" button reads to know a
@@ -89,6 +92,9 @@ export default async function(req) {
           ...restored,
           description: before.description ?? restored.description,
           image_captions: Array.isArray(before.captions) ? before.captions : restored.image_captions,
+          // Only rows written by an import that carried narration have this; older rows
+          // leave the stored script exactly as it is.
+          ...(typeof before.narration === 'string' ? { narration_script: before.narration } : {}),
         };
         return restored;
       });
@@ -156,6 +162,7 @@ export default async function(req) {
     // own (coordinates, audio, order, images…) is carried through exactly as it is now.
     let titlesChanged = 0;
     let descriptionsChanged = 0;
+    let narrationsChanged = 0;
     let captionsChanged = 0;
     const previous: any[] = [];
     const next = waypoints.map((wp: any) => {
@@ -163,18 +170,29 @@ export default async function(req) {
       if (!item) return wp;
       const oldTitle = waypointTitleOf(walk, wp);
       const oldDescription = String(wp.description || '');
+      const oldNarration = String(wp.narration_script || '');
       const oldCaptions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
       const newTitle = String(item.title).trim();
       const newDescription = String(item.description);
+      // The Narration section is optional in the file: a file exported before it existed
+      // carries none, and must then leave the stored narration exactly as it is.
+      const hasNarration = item.narration !== undefined && item.narration !== null;
+      // Word drops trailing spaces at the end of a line, so a script that has one would
+      // otherwise look edited on every plain round trip. Only a real difference replaces
+      // the stored text; an unchanged script keeps its stored bytes.
+      const narrationSame = !hasNarration || sameTourText(item.narration, oldNarration);
+      const newNarration = narrationSame ? oldNarration : String(item.narration);
       const newCaptions = (item.captions || []).map((c: any) => String(c ?? '').trim());
 
       if (newTitle !== oldTitle) titlesChanged += 1;
       if (newDescription !== oldDescription) descriptionsChanged += 1;
+      if (hasNarration && newNarration !== oldNarration) narrationsChanged += 1;
       newCaptions.forEach((caption: string, i: number) => {
         if ((oldCaptions[i] || '') !== caption) captionsChanged += 1;
       });
 
       if (newTitle === oldTitle && newDescription === oldDescription
+        && newNarration === oldNarration
         && newCaptions.every((c: string, i: number) => (oldCaptions[i] || '') === c)) {
         return wp; // untouched — keep the stored waypoint exactly as it is
       }
@@ -184,15 +202,16 @@ export default async function(req) {
         segment_id: wp.segment_id || '',
         title: oldTitle,
         description: oldDescription,
+        narration: oldNarration,
         captions: oldCaptions,
       });
 
       const retitled = applyWaypointTitle(walk, wp, newTitle);
-      return { ...retitled, description: newDescription, image_captions: newCaptions };
+      return { ...retitled, description: newDescription, narration_script: newNarration, image_captions: newCaptions };
     });
 
     if (previous.length === 0) {
-      return Response.json({ ok: true, titles: 0, descriptions: 0, captions: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
+      return Response.json({ ok: true, titles: 0, descriptions: 0, narrations: 0, captions: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
     }
 
     // One write, all of it or none of it.
@@ -207,6 +226,7 @@ export default async function(req) {
       source_filename: String(body?.source_filename || '').slice(0, 200),
       titles_changed: titlesChanged,
       descriptions_changed: descriptionsChanged,
+      narrations_changed: narrationsChanged,
       captions_changed: captionsChanged,
       previous_waypoints: previous,
       undone: false,
@@ -216,11 +236,21 @@ export default async function(req) {
       ok: true,
       titles: titlesChanged,
       descriptions: descriptionsChanged,
+      narrations: narrationsChanged,
       captions: captionsChanged,
     });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
   }
+}
+
+// Word (and the .docx paragraph reader) silently drops trailing spaces at the end of a
+// line, so a stored script that has one would look "changed" on every export/import even
+// though nothing was edited. Comparing with those trailing spaces ignored keeps a plain
+// round trip a true no-op.
+function sameTourText(a: any, b: any): boolean {
+  const norm = (s: any) => String(s == null ? '' : s).replace(/[ \t]+$/gm, '').trim();
+  return norm(a) === norm(b);
 }
 
 async function latestImport(base44: any, walkId: string) {

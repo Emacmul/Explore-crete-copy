@@ -11,12 +11,19 @@
 //
 //   Das ist der Start- und Endpunkt der Wanderung. …
 //
+//   Narration
+//   Willkommen am Parkplatz. <break time="1s"/> Von hier aus …
+//
 //   Captions
 //   Parkplatz Agios Konstantinos
 //
-// Only three things are ever editable in the file: the title (after " - "), the
-// description, and the captions — one line per photo, in photo order, an empty line for
-// an empty caption. The bracketed IDs are the real database identities: the tour's own
+// Four things are ever editable in the file: the title (after " - "), the description,
+// the narration and the captions — one line per photo, in photo order, an empty line for
+// an empty caption. The narration is the exact text the audio is generated from (every
+// tour type, English masters included); its section may be empty on a tour that has no
+// narration yet. A file exported before the Narration section existed simply has none,
+// and importing it leaves every stored narration exactly as it is.
+// The bracketed IDs are the real database identities: the tour's own
 // record id, and each waypoint's permanent waypoint_uid. Waypoints are matched by that
 // uid ALONE — never by position, code or text — so reordering or renaming a stop can
 // never make an import land on the wrong one.
@@ -66,6 +73,10 @@ export function buildTourTextLines(walk) {
     const description = String(wp.description || '');
     if (description) lines.push(...description.split('\n'));
     lines.push('');
+    lines.push('Narration');
+    const narration = String(wp.narration_script || '');
+    if (narration) lines.push(...narration.split('\n'));
+    lines.push('');
     lines.push('Captions');
     const images = getWaypointImages(wp);
     const captions = getWaypointCaptions(wp);
@@ -110,6 +121,15 @@ export function tourTextFileName(walk) {
 const TOUR_HEADER_RE = /^\[TOUR ID:\s*(.+?)\]\s+\[LANGUAGE:\s*(.+?)\]/i;
 const WAYPOINT_HEADER_RE = /^\[WAYPOINT ID:\s*(.+?)\]/i;
 
+// Word (and the .docx paragraph reader) silently drops trailing spaces at the end of a
+// line, so a stored script that has one would look "changed" on every export/import even
+// though nothing was edited. Comparing with those trailing spaces ignored keeps a plain
+// round trip a true no-op.
+function sameTourText(a, b) {
+  const norm = (s) => String(s == null ? '' : s).replace(/[ \t]+$/gm, '').trim();
+  return norm(a) === norm(b);
+}
+
 /**
  * Parse the paragraph lines of an exported (and then Word-edited) .docx.
  * Returns { tourId, language, waypoints: [{ id, title, description, captionLines }] }.
@@ -149,15 +169,33 @@ export function parseTourTextLines(rawLines) {
     const title = (dash >= 0 ? heading.slice(dash + 3) : heading).trim();
 
     const afterHeading = headingIndex >= 0 ? body.slice(headingIndex + 1) : [];
+    const narrationIndex = afterHeading.findIndex((l) => l.trim().toLowerCase() === 'narration');
     const captionsIndex = afterHeading.findIndex((l) => l.trim().toLowerCase() === 'captions');
-    const descriptionLines = captionsIndex >= 0 ? afterHeading.slice(0, captionsIndex) : afterHeading;
+    // The description runs up to whichever section heading comes first, so a block with no
+    // Narration section (a file exported before that section existed) still parses exactly
+    // as it used to.
+    const descriptionEnd = [narrationIndex, captionsIndex]
+      .filter((index) => index >= 0)
+      .sort((a, b) => a - b)[0];
+    const descriptionLines = descriptionEnd == null ? afterHeading : afterHeading.slice(0, descriptionEnd);
     while (descriptionLines.length && !descriptionLines[0].trim()) descriptionLines.shift();
     while (descriptionLines.length && !descriptionLines[descriptionLines.length - 1].trim()) descriptionLines.pop();
+
+    let narrationLines = null;
+    if (narrationIndex >= 0) {
+      narrationLines = afterHeading.slice(
+        narrationIndex + 1,
+        captionsIndex > narrationIndex ? captionsIndex : afterHeading.length,
+      );
+      while (narrationLines.length && !narrationLines[0].trim()) narrationLines.shift();
+      while (narrationLines.length && !narrationLines[narrationLines.length - 1].trim()) narrationLines.pop();
+    }
 
     return {
       id: block.id,
       title,
       description: descriptionLines.join('\n'),
+      narration: narrationLines == null ? null : narrationLines.join('\n'),
       captionLines: captionsIndex >= 0 ? afterHeading.slice(captionsIndex + 1) : null,
     };
   });
@@ -221,6 +259,9 @@ export function validateTourText(walk, parsed) {
       id: block.id,
       title: block.title,
       description: block.description,
+      // null means the file had no Narration section for this stop (an older export) —
+      // the stored narration is then left exactly as it is.
+      narration: block.narration,
       captions: captionLines.map((c) => c.trim()),
     });
   }
@@ -247,18 +288,22 @@ export function buildTourTextChanges(walk, imported) {
     if (!wp) continue;
     const oldTitle = waypointTitleOf(walk, wp);
     const oldDescription = String(wp.description || '');
+    const oldNarration = String(wp.narration_script || '');
     const oldCaptions = getWaypointCaptions(wp).slice(0, getWaypointImages(wp).length);
     const captionChanges = [];
     block.captions.forEach((caption, index) => {
       const before = oldCaptions[index] || '';
       if (before !== caption) captionChanges.push({ index, before, after: caption });
     });
-    if (oldTitle === block.title && oldDescription === block.description && captionChanges.length === 0) continue;
+    const narrationChanged = block.narration != null && !sameTourText(block.narration, oldNarration);
+    if (oldTitle === block.title && oldDescription === block.description
+      && !narrationChanged && captionChanges.length === 0) continue;
     changes.push({
       uid: block.id,
       code: wp.segment_id || '',
       title: oldTitle !== block.title ? { before: oldTitle, after: block.title } : null,
       description: oldDescription !== block.description ? { before: oldDescription, after: block.description } : null,
+      narration: narrationChanged ? { before: oldNarration, after: block.narration } : null,
       captions: captionChanges,
     });
   }

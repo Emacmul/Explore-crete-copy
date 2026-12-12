@@ -37,6 +37,11 @@
       "default": 0,
       "description": "How many waypoint descriptions the import replaced."
     },
+    "narrations_changed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many waypoint narration scripts (the text the audio is generated from) the import replaced. Zero for a file exported before the Narration section existed."
+    },
     "captions_changed": {
       "type": "number",
       "default": 0,
@@ -63,6 +68,10 @@
           "description": {
             "type": "string",
             "description": "The waypoint's description before the import."
+          },
+          "narration": {
+            "type": "string",
+            "description": "The waypoint's narration script before the import \u2014 the text its audio is generated from. Rows written before narration was part of the file have no value here, and undo then leaves the stored script exactly as it is."
           },
           "captions": {
             "type": "array",

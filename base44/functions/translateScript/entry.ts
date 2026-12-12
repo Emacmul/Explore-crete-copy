@@ -98,7 +98,11 @@ export default async function(req) {
     // 'waypoint_texts' is its own mode too: every stop's title and short description of
     // the whole master tour, translated in small batches in one call (Enda, 2026-12-12).
     const isWaypointTextsTranslation = field === 'waypoint_texts';
-    if (field && !isCaptionTranslation && !isWaypointTextsTranslation) {
+    // 'waypoint_narrations' is the third batch mode (Enda, 2026-12-12): every stop's
+    // narration script — the text the audio is generated from — translated as part of
+    // "Clone and translate", in the same bounded slices the stop titles use.
+    const isNarrationBatchTranslation = field === 'waypoint_narrations';
+    if (field && !isCaptionTranslation && !isWaypointTextsTranslation && !isNarrationBatchTranslation) {
       const allowed = isWaypointField ? WAYPOINT_LEVEL_FIELDS : WALK_LEVEL_FIELDS;
       if (!allowed.includes(field)) {
         return Response.json({ error: 'Unknown field to translate' }, { status: 400 });
@@ -315,6 +319,122 @@ ${JSON.stringify(payload)}`,
       }
 
       return Response.json({ translated_waypoints: outWaypoints, next_index: cursor, total: stops.length });
+    }
+
+    // ---- Every stop's narration script (Enda, 2026-12-12) -----------------------------
+    // The narration is the text the audio is actually made from (waypoint.narration_script).
+    // "Clone and translate" now translates it too, so a fresh clone arrives with a script
+    // in its own language that an Admin can correct in the Word text export BEFORE any
+    // audio exists. Same slicing rule as the stops above — a script is far longer than a
+    // title and description together, so each call translates only a small number of stops
+    // and reports where to continue. The narration rules (break tags, inline foreign-script
+    // names, marker tokens, informal address) are the same ones the single-script
+    // translation above applies: whatever comes back must be usable for audio as-is.
+    if (isNarrationBatchTranslation) {
+      if (!masterWalk) {
+        return Response.json({ error: 'Could not find the original tour to translate its narration from — is this actually a clone?' }, { status: 400 });
+      }
+      const scripts = (masterWalk.waypoints || [])
+        .map((wp: any, index: number) => ({ index, text: String(wp?.narration_script || '').trim() }))
+        .filter((s: any) => s.text);
+      if (scripts.length === 0) {
+        return Response.json({ translated_narrations: [], next_index: 0, total: 0 });
+      }
+
+      const requestedNarrationFrom = Number.isInteger(body?.fromIndex) && body.fromIndex > 0 ? body.fromIndex : 0;
+      const narrationFrom = Math.min(requestedNarrationFrom, scripts.length);
+      const outNarrations: any[] = [];
+      let narrationCursor = narrationFrom;
+      let narrationCharsThisCall = 0;
+
+      // Brand-phrase protection, exactly as the single-script translation applies it: a
+      // brand name like "Magical Crete" is swapped for a marker before the model sees it
+      // and put back verbatim afterwards, so it can never be mistranslated inside a script
+      // that will be recorded. The pronunciation dictionary is deliberately NOT applied
+      // here — in a batch it also protects ordinary English words, which left stray
+      // English words inside otherwise-German sentences in testing (2026-12-12). Inline
+      // foreign-script names are covered by the prompt rules instead.
+
+      while (narrationCursor < scripts.length && narrationCharsThisCall < 3000) {
+        const group: any[] = [];
+        let groupChars = 0;
+        while (narrationCursor + group.length < scripts.length) {
+          const nextScript = scripts[narrationCursor + group.length];
+          if (group.length > 0 && groupChars + nextScript.text.length > 3000) break;
+          group.push(nextScript);
+          groupChars += nextScript.text.length;
+        }
+
+        const prepared = group.map((s: any) => {
+          const brand = protectPhrases(s.text);
+          return { text: brand.protectedText, restore: brand.restore };
+        });
+        const payload = prepared.map((p: any) => p.text);
+        let attempt = 0;
+        let parsedScripts: any = null;
+        while (!parsedScripts) {
+          const groqResult = await callGroqWithKeyRotation(apiKeys, {
+            model: 'openai/gpt-oss-120b',
+            messages: [
+              {
+                role: 'system',
+                content: `You are a professional translator for the audio narration scripts of a self-guided tour app. You always preserve SSML <break> tags exactly as written, you always leave any inline word or name already written in a non-English script (Greek, Cyrillic, Turkish, Italian, Arabic) completely untouched, in its original script and spelling, and you always copy any xxbrandphraseNxx, xxtitlephraseNxx or xxpronwordNxx marker token through completely unchanged. You always address the listener with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").`,
+              },
+              {
+                role: 'user',
+                content: `Translate each narration script in this JSON array into ${target_language}.
+
+CRITICAL RULES:
+1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration. Do not modify, move, translate, or remove them.
+2. Copy every individual word or name already written in a script other than English (Greek, Cyrillic, Turkish, Italian, Arabic) through completely unchanged — same characters, same script, same spelling, in the same place in the sentence. Never translate or transliterate them.
+3. Translate only the spoken text around those words and between the break tags.
+4. Keep it natural and conversational, suitable for spoken audio, and always address the listener with the informal "you".
+5. Copy any xxbrandphraseNxx, xxtitlephraseNxx or xxpronwordNxx token through EXACTLY as written.
+6. Keep the array exactly the same length and in the same order.
+
+Return ONLY a JSON array of strings.
+
+${JSON.stringify(payload)}`,
+              },
+            ],
+            temperature: 0.3,
+            reasoning_effort: 'low',
+            max_tokens: 4000,
+          });
+          if (groqResult.ok) {
+            const raw = String(groqResult.data?.choices?.[0]?.message?.content || '').trim();
+            try {
+              const start = raw.indexOf('[');
+              const end = raw.lastIndexOf(']');
+              const parsed = JSON.parse(raw.slice(start, end + 1));
+              if (Array.isArray(parsed) && parsed.length === group.length) parsedScripts = parsed;
+            } catch {
+              parsedScripts = null;
+            }
+            if (!parsedScripts) {
+              return Response.json({ error: 'The narration translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+            }
+            break;
+          }
+          // Rate-limited: honour the wait Groq itself reported, then retry the SAME slice —
+          // never drop it, or those stops keep the master's English script.
+          if (groqResult.rateLimited && attempt < 3) {
+            const waitMs = Math.min(groqResult.retryAfterMs ?? 5000, 12000);
+            await new Promise((resolve) => setTimeout(resolve, waitMs + 500));
+            attempt++;
+            continue;
+          }
+          return Response.json({ error: groqResult.error || 'Could not translate the narration right now.' }, { status: 502 });
+        }
+
+        group.forEach((s: any, i: number) => {
+          outNarrations.push({ index: s.index, text: String(prepared[i].restore(String(parsedScripts[i] ?? ''))).trim() });
+        });
+        narrationCursor += group.length;
+        narrationCharsThisCall += groupChars;
+      }
+
+      return Response.json({ translated_narrations: outNarrations, next_index: narrationCursor, total: scripts.length });
     }
 
     let sourceText: string;

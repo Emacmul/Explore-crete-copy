@@ -91,6 +91,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
 
   const titleCount = changes.filter((c) => c.title).length;
   const descriptionCount = changes.filter((c) => c.description).length;
+  const narrationCount = changes.filter((c) => c.narration).length;
   const captionCount = changes.reduce((sum, c) => sum + c.captions.length, 0);
 
   return (
@@ -114,6 +115,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
               <li>Every stop is matched by its own waypoint ID — never by its position or its code.</li>
               <li>Every stop must be in the file, with exactly one caption line per photo.</li>
               <li>No title and no description may be empty.</li>
+              <li>The Narration section is the spoken text for that stop — the exact text its audio is made from.</li>
             </ul>
 
             <label className="flex items-center justify-center gap-2 cursor-pointer rounded-lg border border-dashed border-slate-600 bg-slate-900/40 px-4 py-6 text-sm text-slate-300 hover:border-slate-400 hover:text-white transition-colors">
@@ -153,6 +155,9 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
                 {descriptionCount} description{descriptionCount === 1 ? '' : 's'}
               </span>
               <span className="rounded-full bg-purple-900/40 border border-purple-700/40 px-3 py-1 text-purple-200">
+                {narrationCount} narration{narrationCount === 1 ? '' : 's'}
+              </span>
+              <span className="rounded-full bg-purple-900/40 border border-purple-700/40 px-3 py-1 text-purple-200">
                 {captionCount} caption{captionCount === 1 ? '' : 's'}
               </span>
             </div>
@@ -182,6 +187,13 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
                         <p className="text-[11px] uppercase tracking-wide text-slate-500">Description</p>
                         <p className="text-xs text-red-300 line-through whitespace-pre-wrap max-h-24 overflow-y-auto">{change.description.before || '(empty)'}</p>
                         <p className="text-xs text-emerald-300 whitespace-pre-wrap max-h-40 overflow-y-auto">{change.description.after}</p>
+                      </div>
+                    )}
+                    {change.narration && (
+                      <div className="mt-2">
+                        <p className="text-[11px] uppercase tracking-wide text-slate-500">Narration</p>
+                        <p className="text-xs text-red-300 line-through whitespace-pre-wrap max-h-24 overflow-y-auto">{change.narration.before || '(empty)'}</p>
+                        <p className="text-xs text-emerald-300 whitespace-pre-wrap max-h-40 overflow-y-auto">{change.narration.after || '(empty)'}</p>
                       </div>
                     )}
                     {change.captions.length > 0 && (
@@ -223,7 +235,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
             </p>
             <p className="text-sm text-slate-200">
               Import complete – {result?.titles || 0} titles, {result?.descriptions || 0} descriptions
-              and {result?.captions || 0} captions updated.
+              {result?.narrations || 0} narrations and {result?.captions || 0} captions updated.
             </p>
             <p className="text-xs text-slate-400">
               If anything looks wrong, "Undo last import" on the tour puts the previous texts back in one click.
