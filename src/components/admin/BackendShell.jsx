@@ -38,6 +38,11 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   const [editingWalk, setEditingWalk] = useState(null);
   // "Clone and translate" from inside an open English tour (Enda, 2026-12-12).
   const [cloneOpen, setCloneOpen] = useState(false);
+  // Plain-language step the clone's translation is on right now ("Translating the stops —
+  // 12 of 25 done…"), shown inside the clone dialog. A tour with 25 stops and long
+  // narration takes several minutes, and the dialog used to sit on one unchanging line for
+  // all of it, which reads as "nothing is happening" (Enda, 2026-12-12).
+  const [cloneProgress, setCloneProgress] = useState('');
   const [view, setView] = useState('start');
   const [focusWaypointIndex, setFocusWaypointIndex] = useState(null);
   const [showApiKeysDialog, setShowApiKeysDialog] = useState(false);
@@ -185,9 +190,10 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // anything this batch didn't finish. Driving-tour per-stop text still translates on demand
   // in TourSimulator (a driving tour can have dozens of stops, and firing that many Groq
   // calls at clone time would hit Groq's per-minute rate limit).
-  const runCloneAutoTranslation = async (saved, walkingMaster, lang) => {
+  const runCloneAutoTranslation = async (saved, walkingMaster, lang, report = () => {}) => {
     let current = saved;
     try {
+      report('Translating the tour’s title, description and safety notes…');
       const tourFields = ['name', 'safety_notes', 'description', 'off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text'];
 
       // One translation task per TOUR-LEVEL field — all fired in parallel. Each task records
@@ -262,6 +268,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // into Groq's per-minute limit — which is why driving-tour stops were skipped here
       // entirely and left in English. The batch covers BOTH tour types, so "Clone and
       // translate" leaves nothing in English.
+      report('Translating the stops…');
       try {
         // The backend translates a bounded slice per call (a free Groq account allows only
         // 8,000 tokens a minute, and a DriveAbout can carry 100+ stops), so this walks
@@ -284,6 +291,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           total = Number(stopRes?.data?.total ?? 0);
           translatedStops.push(...batch);
           fromIndex = Number(stopRes?.data?.next_index ?? fromIndex + batch.length);
+          report(`Translating the stops — ${translatedStops.length} of ${total || '…'} done…`);
           guard += 1;
           if (guard > 40) break;
         }
@@ -315,6 +323,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // back on the clone's own caption at the same position. Best-effort like every
       // other field here: on failure the English captions stay and the narrator can
       // correct them by hand.
+      report('Translating the photo captions…');
       try {
         const captionRes = await invokeTranslationWithRetry({
           field: 'image_captions',
@@ -349,6 +358,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // longer than a title and description together), so this walks forward until every
       // stop with a script is done. Best-effort like everything else here: on failure the
       // master's script stays, and the Admin can still correct it through the text export.
+      report('Translating the narration scripts…');
       try {
         const translatedNarrations = [];
         let fromIndex = 0;
@@ -368,6 +378,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           total = Number(narrationRes?.data?.total ?? 0);
           translatedNarrations.push(...batch);
           fromIndex = Number(narrationRes?.data?.next_index ?? fromIndex + batch.length);
+          report(`Translating the narration scripts — ${translatedNarrations.length} of ${total || '…'} done…`);
           guard += 1;
           if (guard > 60) break;
         }
@@ -386,6 +397,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       }
 
       // Save everything in ONE call — one network round trip, one setWalks update, no flicker.
+      report('Saving the translated tour…');
       if (Object.keys(patch).length > 0) {
         const saveResponse = await callWalkFn('saveWalkForBackend', { id: current.id, patch });
         current = saveResponse.walk;
@@ -407,6 +419,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   const handleCloneTour = async (original, targetLanguage) => {
     const lang = (targetLanguage || '').trim();
     if (!lang || !original) return null;
+    setCloneProgress('');
     if (!unrestricted && hasActiveClone) {
       toast({ variant: 'destructive', title: 'Finish your current translation first', description: 'You already have a clone in progress. It needs to be finished before you can start another.' });
       return null;
@@ -455,10 +468,11 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // Walks, WalkAbouts and DriveAbouts alike). Failed fields are left in English and the
       // narrator's own "Translate" buttons cover them.
       if (lang.toLowerCase() !== 'english') {
-        saved = await runCloneAutoTranslation(saved, walkingMaster, lang);
+        saved = await runCloneAutoTranslation(saved, walkingMaster, lang, (msg) => setCloneProgress(msg));
       }
       return saved;
     } catch (err) {
+      setCloneProgress('');
       toast({ variant: 'destructive', title: 'Clone failed', description: err?.message || 'Could not create the clone. A tour with this code may already exist.' });
       return null;
     }
@@ -909,6 +923,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
                     .filter((w) => w.clone_of === editingWalk.id && w.finished && w.approved && w.target_language)
                     .map((w) => String(w.target_language).toLowerCase()),
                 )}
+                progress={cloneProgress}
                 onClose={() => setCloneOpen(false)}
                 onConfirm={async (language) => {
                   const created = await handleCloneTour(editingWalk, language);
@@ -1028,6 +1043,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             cloneableTours={hasActiveClone ? [] : cloneableTours}
             publishedLanguagesByMaster={publishedLanguagesByMaster}
             hasActiveClone={hasActiveClone}
+            cloneProgress={cloneProgress}
             pendingPushbackId={pendingPushback?.id || null}
             myClones={myClones}
             reviewClones={reviewClones}

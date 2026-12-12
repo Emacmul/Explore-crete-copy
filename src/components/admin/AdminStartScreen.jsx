@@ -195,6 +195,7 @@ export default function AdminStartScreen({
   userRole, user, isSuperAdmin, works, onNewTour, onContinueTour, onManageUsers, onLoginLog, onDashboard, onManageWalks,
   onCloneTour, onPublishClone, onHandOffClone, onDeleteClone, cloneableTours = [], myClones = [], reviewClones = [],
   hasActiveClone = false,
+  cloneProgress = '',
   pendingPushbackId = null,
   publishedLanguagesByMaster = {},
   onManageDisputes,
@@ -232,6 +233,7 @@ export default function AdminStartScreen({
           open={!!cloneTarget}
           tour={cloneTarget}
           excludedLanguages={cloneTarget ? (publishedLanguagesByMaster[cloneTarget.id] || new Set()) : new Set()}
+          progress={cloneProgress}
           onClose={() => setCloneTarget(null)}
           onConfirm={async (lang) => {
             const saved = await onCloneTour(cloneTarget, lang);

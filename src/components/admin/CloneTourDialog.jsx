@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Loader2, Languages } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
 
-export default function CloneTourDialog({ open, tour, onClose, onConfirm, excludedLanguages = new Set() }) {
+export default function CloneTourDialog({ open, tour, onClose, onConfirm, excludedLanguages = new Set(), progress = '' }) {
   const [language, setLanguage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -59,9 +59,17 @@ export default function CloneTourDialog({ open, tour, onClose, onConfirm, exclud
               language — no fields appearing one-by-one, no flicker. This status line tells the
               narrator exactly what's happening during that wait. */}
           {busy && language && (
-            <div className="flex items-center gap-2 rounded-lg bg-purple-900/30 border border-purple-700/40 px-3 py-2">
-              <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" />
-              <p className="text-sm text-purple-200">Translating into {language}…</p>
+            <div className="rounded-lg bg-purple-900/30 border border-purple-700/40 px-3 py-2 space-y-1">
+              <div className="flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" />
+                <p className="text-sm text-purple-200">Translating into {language}…</p>
+              </div>
+              {/* A whole tour (title, description, every stop, its captions and its
+                  narration) can take several minutes. This line moves as each step and each
+                  batch finishes, so a long wait never looks like a frozen screen. */}
+              <p className="text-xs text-purple-300/80 pl-6">
+                {progress || 'Getting ready…'} This can take a few minutes for a long tour, so please keep this window open.
+              </p>
             </div>
           )}
         </div>
