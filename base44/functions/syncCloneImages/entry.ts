@@ -12,6 +12,7 @@
 // free. Returns { touched, clone_count } so the UI can say "pushed to N of M
 // clones" — touched < clone_count just means the rest already matched.
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { propagateWaypointImages } from '../../shared/waypointImageSync.ts';
@@ -39,6 +40,6 @@ export default async function(req) {
     const touched = await propagateWaypointImages(base44, master);
     return Response.json({ ok: true, touched, clone_count: clones.length });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('syncCloneImages', error);
   }
 }

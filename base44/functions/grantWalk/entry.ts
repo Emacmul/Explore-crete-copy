@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { isSuperAdmin } from '../../shared/appUserAuth.ts';
 import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
@@ -72,6 +73,6 @@ export default async function(req) {
 
     return Response.json({ granted: true, walk_id: walk.id, walk_name: walk.name });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('grantWalk', error);
   }
 }

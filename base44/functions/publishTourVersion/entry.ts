@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // The strict audio-readiness gate, shared with saveWalkForBackend — one definition, so
@@ -166,6 +167,6 @@ export default async function (req: Request): Promise<Response> {
       await releasePairLock(svc, familyId, language, lockToken);
     }
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('publishTourVersion', error);
   }
 }

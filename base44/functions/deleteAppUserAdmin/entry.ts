@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { isSuperAdmin } from '../../shared/appUserAuth.ts';
 
 // Deletes a single AppUser row — run with the service role.
@@ -71,6 +72,6 @@ export default async function (req) {
 
     return Response.json({ ok: true, sessionsDeactivated });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('deleteAppUserAdmin', error);
   }
 }

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { isAppAdmin } from '../../shared/appUserAuth.ts';
 
 // Dispute list for the Admin Panel's chargeback screen (audit N2, 2026-09-23).
@@ -21,6 +22,6 @@ export default async function(req) {
     const disputes = await base44.asServiceRole.entities.Dispute.list('-created_date', 200);
     return Response.json({ disputes: Array.isArray(disputes) ? disputes : [] });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('listDisputesAdmin', error);
   }
 }

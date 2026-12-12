@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { isAppAdmin } from '../../shared/appUserAuth.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
 // see withEntityRetry.ts's own header comment for the full reasoning.
@@ -48,6 +49,6 @@ export default async function (req) {
     const users = (Array.isArray(list) ? list : []).map(toSafeUser);
     return Response.json({ users });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('listAppUsersAdmin', error);
   }
 }

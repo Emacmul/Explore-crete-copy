@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 
 // Accepts an audio file the CLIENT already built (see src/lib/audioCombiner.js) and
@@ -90,6 +91,6 @@ Deno.serve(async (req) => {
 
     return Response.json({ url: uploadResult.file_url });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('uploadNarrationAudio', error);
   }
 });

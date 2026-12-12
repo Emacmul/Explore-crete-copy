@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { pickNarratorReadableWalk } from '../../shared/narratorWalkFields.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
@@ -246,6 +247,6 @@ export default async function(req) {
     const walkOut = actor.kind === 'narrator' ? pickNarratorReadableWalk(saved) : saved;
     return Response.json({ ok: true, walk: walkOut });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('cloneWalkForBackend', error);
   }
 }

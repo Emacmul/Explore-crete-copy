@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
+import { internalError } from '../../shared/internalError.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
 // see withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
@@ -62,6 +63,6 @@ export default async function(req) {
     }));
     return Response.json({ translations });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('getTranslationOverrides', error);
   }
 }

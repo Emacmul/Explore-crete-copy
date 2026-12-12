@@ -3,6 +3,7 @@
 // public OSRM driving router and returns a dense {lat,lng} polyline that follows real
 // roads. Mirrors fetchElevations (auth + external API + batched calls).
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 
 const OSRM_BASE = 'https://router.project-osrm.org';
@@ -71,6 +72,8 @@ Deno.serve(async (req) => {
     }
     return Response.json({ trail, pointCount: trail.length });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 502 });
+    // The routing provider's own wording (OSRM status/codes) stays in the server log; the
+    // editor only needs to know the attempt failed and can be retried.
+    return internalError('routeWaypoints', error);
   }
 });

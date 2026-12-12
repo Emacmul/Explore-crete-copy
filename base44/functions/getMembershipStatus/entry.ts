@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { verifyEmailFromToken } from '../../shared/wpToken.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 
@@ -69,6 +70,6 @@ export default async function (req) {
       subscriptionId: best.subscription_id,
     });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('getMembershipStatus', error);
   }
 }

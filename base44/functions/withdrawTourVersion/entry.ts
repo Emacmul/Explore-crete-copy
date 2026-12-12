@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // Per-(master tour, language) mutual exclusion — see shared/publishLock.ts. A withdraw
@@ -66,6 +67,6 @@ export default async function (req: Request): Promise<Response> {
       await releasePairLock(svc, String(family_id), String(language), lockToken);
     }
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('withdrawTourVersion', error);
   }
 }

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
+import { internalError } from '../../shared/internalError.ts';
 import { isTokenGenuine } from '../../shared/wpToken.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
@@ -207,6 +208,6 @@ Deno.serve(async (req) => {
       }
     });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('syncLibrary', error);
   }
 });

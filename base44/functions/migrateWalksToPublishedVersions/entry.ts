@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
@@ -123,6 +124,6 @@ export default async function (req: Request): Promise<Response> {
       walks_unchanged: walk_hash_before === walk_hash_after && beforeRows.length === afterRows.length,
     });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('migrateWalksToPublishedVersions', error);
   }
 }

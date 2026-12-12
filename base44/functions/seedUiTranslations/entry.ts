@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { callGroqWithKeyRotation } from '../../shared/groqKeyRotation.ts';
 import { translateWithGoogle } from '../../shared/googleTranslate.ts';
@@ -363,6 +364,6 @@ Deno.serve(async (req) => {
       } : {}),
     });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('seedUiTranslations', error);
   }
 });

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { isAppAdmin, isSuperAdmin, resolveNarrSession } from '../../shared/appUserAuth.ts';
 import { hashPassword } from '../../shared/passwordHash.ts';
 // Per Enda's follow-up 146: the moment someone becomes a narrator/admin/super
@@ -120,6 +121,6 @@ export default async function (req) {
     // safe fields — so the save now confirms without echoing anything sensitive.
     return Response.json({ ok: true });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('saveAppUserAdmin', error);
   }
 }

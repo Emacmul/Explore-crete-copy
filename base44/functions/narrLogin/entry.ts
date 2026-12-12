@@ -148,6 +148,10 @@ Deno.serve(async (req) => {
     const isSuperAdmin = match.role === 'super_admin';
     return Response.json({ ok: true, email: match.email, role: 'narrator', name, isAdmin, isSuperAdmin, token });
   } catch (error) {
-    return Response.json({ ok: false, error: error.message }, { status: 200 });
+    // Generic on purpose: an unexpected failure's own text can carry internals, and this
+    // form is reachable before anyone has signed in (security review, 2026-12-12). The
+    // curated login refusals above are unaffected — they are returned deliberately.
+    console.error('[narrLogin] unexpected failure:', error);
+    return Response.json({ ok: false, error: 'Something went wrong. Please try again.' }, { status: 200 });
   }
 });

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { buildPublicReleases, ELIGIBLE_CATEGORIES } from '../../shared/publicReleases.ts';
 
 // Public catalogue feed for magicalcrete.com (2026-12-04).
@@ -41,6 +42,6 @@ export default async function (req) {
       { headers: { 'Cache-Control': 'public, max-age=300' } },
     );
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('getPublicReleases', error);
   }
 }

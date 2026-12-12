@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { normalizeActiveVersion } from '../../shared/publishedTours.ts';
 // Per-(master tour, language) mutual exclusion — see shared/publishLock.ts's header
@@ -76,6 +77,6 @@ export default async function (req: Request): Promise<Response> {
       await releasePairLock(svc, target.family_id, target.language, lockToken);
     }
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('rollbackTourVersion', error);
   }
 }

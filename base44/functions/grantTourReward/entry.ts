@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { isAppAdmin } from '../../shared/appUserAuth.ts';
+import { internalError } from '../../shared/internalError.ts';
 import { maybeGrantTourReward } from '../../shared/tourReward.ts';
 
 // Admin-only: re-run the third-purchase free-tour reward check for one customer.
@@ -23,6 +24,6 @@ export default async function (req: Request): Promise<Response> {
     const result = await maybeGrantTourReward(base44, email);
     return Response.json(result);
   } catch (error: any) {
-    return Response.json({ error: error?.message || String(error) }, { status: 500 });
+    return internalError('grantTourReward', error);
   }
 }

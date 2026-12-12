@@ -1,4 +1,5 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.40";
+import { internalError } from '../../shared/internalError.ts';
 import { secrets } from "base44:runtime";
 import {
   DEVICE_LIMIT, MAX_ATTEMPTS, LOCKOUT_MIN,
@@ -71,7 +72,10 @@ export default async function (req: Request): Promise<Response> {
     try {
       wpData = await fetchWpToken(rawEmail, password, siteUrl);
     } catch (err: any) {
-      return Response.json({ error: err.message || "Invalid email or password" }, { status: 401 });
+      // Same reasoning as loginWithDeviceCheck: the WordPress endpoint's own error text is
+      // internal and never reaches the sign-in form (security review, 2026-12-12).
+      console.error('[verifyDeviceCode] WordPress token fetch failed:', err);
+      return Response.json({ error: "Invalid email or password" }, { status: 401 });
     }
     // No concurrent-session re-check (per Enda, 2026-11-21): a device that has just proved
     // control of the account with the emailed code takes over — the session rows it still
@@ -111,6 +115,6 @@ export default async function (req: Request): Promise<Response> {
 
     return Response.json({ status: "ok", token: wpData.token, user: wpData.user });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('verifyDeviceCode', error);
   }
 }

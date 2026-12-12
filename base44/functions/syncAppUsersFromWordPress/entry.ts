@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { secrets } from 'base44:runtime';
 import { isAppAdmin } from '../../shared/appUserAuth.ts';
 
@@ -89,6 +90,6 @@ export default async function (req) {
 
     return Response.json({ ok: true, wpTotal: wpUsers.length, created });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('syncAppUsersFromWordPress', error);
   }
 }

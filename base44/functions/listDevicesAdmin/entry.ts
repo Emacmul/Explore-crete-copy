@@ -1,4 +1,5 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.40";
+import { internalError } from '../../shared/internalError.ts';
 import { SESSION_TIMEOUT_MIN } from "../../shared/deviceAuth.ts";
 import { isSuperAdmin } from "../../shared/appUserAuth.ts";
 
@@ -43,6 +44,6 @@ export default async function (req: Request): Promise<Response> {
 
     return Response.json({ users: Object.values(byEmail) });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('listDevicesAdmin', error);
   }
 }

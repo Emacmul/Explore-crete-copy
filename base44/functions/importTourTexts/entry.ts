@@ -25,6 +25,7 @@
 // "Undo last import" puts back, and what the "Create audio" button reads to know a
 // successful import has happened on this tour.
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import {
@@ -305,7 +306,7 @@ export default async function(req) {
       tour_fields: tourFieldsChanged,
     });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('importTourTexts', error);
   }
 }
 

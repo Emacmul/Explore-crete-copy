@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 // Per Enda / Base44 support: complements the chunking/pacing below — if a single write in
 // a chunk still hits a real 429 despite the pacing, it now gets retried automatically
 // instead of being recorded straight away as a permanent per-key failure. See
@@ -108,6 +109,6 @@ export default async function(req) {
 
     return Response.json({ ok: true, saved, total: keys.length, errors });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('saveTranslationsBulk', error);
   }
 }

@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { recordPurchase } from '../../shared/purchaseRecorder.ts';
 import { recordMembership } from '../../shared/membershipRecorder.ts';
 import { revokeAccess } from '../../shared/accessRevoker.ts';
@@ -270,6 +271,6 @@ Deno.serve(async (req) => {
 
     return Response.json({ received: true, recorded: result.recorded, environment, reason: result.reason || null, reward });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('creemWebhook', error);
   }
 });

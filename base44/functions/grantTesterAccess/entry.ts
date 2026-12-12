@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError } from '../../shared/internalError.ts';
 import { isSuperAdmin, resolveNarrSession } from '../../shared/appUserAuth.ts';
 
 // Give ONE tour to ONE person for free, as tester access — the path for a tour that is not
@@ -60,6 +61,6 @@ export default async function(req) {
 
     return Response.json({ granted: true, walk_id: familyId, walk_name: original.name });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('grantTesterAccess', error);
   }
 }

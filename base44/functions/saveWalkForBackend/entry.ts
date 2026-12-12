@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError, UserFacingError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 // Per Enda / Base44 support: this is the single busiest save path in the whole app — every
 // narrator's every edit comes through here — so it's first in line for the pooled-rate-limit
@@ -64,7 +65,9 @@ function mergeNarratorWaypoints(existingWaypoints: any[], incomingWaypoints: any
   const existing = existingWaypoints || [];
   if (!Array.isArray(incomingWaypoints)) return existing;
   if (incomingWaypoints.length !== existing.length) {
-    throw new Error('Waypoints cannot be added, removed, or reordered from Narrator Studio.');
+    // A refusal the narrator genuinely needs to read — the wording is ours, not an
+    // internal exception's, so it is passed through by internalError below.
+    throw new UserFacingError('Waypoints cannot be added, removed, or reordered from Narrator Studio.');
   }
   return existing.map((wp: any, i: number) => {
     const incoming = incomingWaypoints[i] || {};
@@ -369,6 +372,6 @@ export default async function(req) {
     // holds in both directions. Admins take the admin branch above and are unaffected.
     return Response.json({ ok: true, walk: pickNarratorReadableWalk(saved) });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('saveWalkForBackend', error);
   }
 }

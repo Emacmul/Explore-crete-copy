@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
+import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
 
 // SSML is XML — a literal "&", "<", or ">" in ordinary narration text (e.g. "Fish &
@@ -149,6 +150,6 @@ Deno.serve(async (req) => {
 
     return Response.json({ url: uploadResult.file_url });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('generateTts', error);
   }
 });

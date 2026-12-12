@@ -1,4 +1,5 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.40";
+import { internalError } from '../../shared/internalError.ts';
 import { secrets } from "base44:runtime";
 import {
   CODE_EXPIRY_MIN, generateSixDigitCode, isoPlusMinutes, isoNow,
@@ -34,7 +35,11 @@ export default async function (req: Request): Promise<Response> {
     try {
       wpData = await fetchWpToken(rawEmail, password, siteUrl);
     } catch (err: any) {
-      return Response.json({ error: err.message || "Invalid email or password" }, { status: 401 });
+      // WordPress's own wording (and the missing-config message) is internal detail on a
+      // page anyone can reach before signing in, so it stays in the server log and the
+      // person only learns the credentials were refused (security review, 2026-12-12).
+      console.error('[loginWithDeviceCheck] WordPress token fetch failed:', err);
+      return Response.json({ error: "Invalid email or password" }, { status: 401 });
     }
     if (!wpData || !wpData.token) {
       return Response.json({ error: wpData?.error || "Invalid email or password" }, { status: 401 });
@@ -123,6 +128,6 @@ export default async function (req: Request): Promise<Response> {
 
     return Response.json({ status: "challenge_required", expires_at: expiresAt });
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return internalError('loginWithDeviceCheck', error);
   }
 }
