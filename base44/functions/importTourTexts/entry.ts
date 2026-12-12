@@ -146,7 +146,17 @@ export default async function(req) {
         problems.push(`Waypoint ${label}: the file has ${captions.length} caption line(s), but this stop has ${expectedCaptions} image(s).`);
       }
       if (!String(item?.title || '').trim()) problems.push(`Waypoint ${label}: the title is empty.`);
-      if (!String(item?.description || '').trim()) problems.push(`Waypoint ${label}: the description is empty.`);
+      // WalkAbouts and DriveAbouts carry no description at all (their spoken content is the
+      // narration), so an empty description is normal — but an import must never silently
+      // blank one that had text.
+      if (!String(item?.description || '').trim() && String(wp.description || '').trim()) {
+        problems.push(`Waypoint ${label}: the description has been emptied.`);
+      }
+      // Same rule for the narration: an import may leave a script empty, but it can never
+      // wipe one that had text.
+      if (item?.narration != null && !String(item.narration).trim() && String(wp.narration_script || '').trim()) {
+        problems.push(`Waypoint ${label}: the narration has been emptied.`);
+      }
     }
     for (const wp of waypoints) {
       if (!wp?.waypoint_uid) continue;

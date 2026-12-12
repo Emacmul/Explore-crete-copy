@@ -253,7 +253,17 @@ export function validateTourText(walk, parsed) {
       }
     }
     if (!block.title.trim()) errors.push(`Waypoint ${label}: the title is empty.`);
-    if (!block.description.trim()) errors.push(`Waypoint ${label}: the description is empty.`);
+    // WalkAbouts and DriveAbouts carry no description at all — their spoken content is the
+    // narration — so an empty description is normal. What an import must never do is
+    // silently blank a description that had text.
+    if (!block.description.trim() && String(wp.description || '').trim()) {
+      errors.push(`Waypoint ${label}: the description has been emptied.`);
+    }
+    // Same rule for the narration: an import may leave a script empty, but it can never
+    // wipe one that had text — that would silently delete the text the audio is made from.
+    if (block.narration != null && !block.narration.trim() && String(wp.narration_script || '').trim()) {
+      errors.push(`Waypoint ${label}: the narration has been emptied.`);
+    }
 
     resolved.push({
       id: block.id,

@@ -346,6 +346,9 @@ ${JSON.stringify(payload)}`,
       const outNarrations: any[] = [];
       let narrationCursor = narrationFrom;
       let narrationCharsThisCall = 0;
+      // A script the model kept failing on, even on its own — reported back so the caller can
+      // say which stops still need a manual look, instead of the whole run dying.
+      const skippedNarrations: number[] = [];
 
       // Brand-phrase protection, exactly as the single-script translation applies it: a
       // brand name like "Magical Crete" is swapped for a marker before the model sees it
@@ -356,7 +359,7 @@ ${JSON.stringify(payload)}`,
       // foreign-script names are covered by the prompt rules instead.
 
       while (narrationCursor < scripts.length && narrationCharsThisCall < 3000) {
-        const group: any[] = [];
+        let group: any[] = [];
         let groupChars = 0;
         while (narrationCursor + group.length < scripts.length) {
           const nextScript = scripts[narrationCursor + group.length];
@@ -365,12 +368,18 @@ ${JSON.stringify(payload)}`,
           groupChars += nextScript.text.length;
         }
 
-        const prepared = group.map((s: any) => {
-          const brand = protectPhrases(s.text);
-          return { text: brand.protectedText, restore: brand.restore };
-        });
-        const payload = prepared.map((p: any) => p.text);
+        let prepared: any[] = [];
+        let payload: string[] = [];
+        const buildPayload = () => {
+          prepared = group.map((s: any) => {
+            const brand = protectPhrases(s.text);
+            return { text: brand.protectedText, restore: brand.restore };
+          });
+          payload = prepared.map((p: any) => p.text);
+        };
+        buildPayload();
         let attempt = 0;
+        let shapeAttempts = 0;
         let parsedScripts: any = null;
         while (!parsedScripts) {
           const groqResult = await callGroqWithKeyRotation(apiKeys, {
@@ -412,7 +421,22 @@ ${JSON.stringify(payload)}`,
               parsedScripts = null;
             }
             if (!parsedScripts) {
-              return Response.json({ error: 'The narration translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+              // The model sometimes returns a different number of scripts than it was given.
+              // Retry the SAME slice first — nothing may ever be dropped silently — then
+              // shrink to one script at a time, so one bad answer can't hold up the rest of
+              // the tour. A single script that still comes back wrong is skipped and
+              // reported, never saved as empty.
+              shapeAttempts += 1;
+              if (shapeAttempts < 3) continue;
+              if (group.length > 1) {
+                group = [group[0]];
+                groupChars = group[0].text.length;
+                buildPayload();
+                shapeAttempts = 0;
+                continue;
+              }
+              skippedNarrations.push(group[0].index);
+              break;
             }
             break;
           }
@@ -428,13 +452,20 @@ ${JSON.stringify(payload)}`,
         }
 
         group.forEach((s: any, i: number) => {
-          outNarrations.push({ index: s.index, text: String(prepared[i].restore(String(parsedScripts[i] ?? ''))).trim() });
+          const text = String(prepared[i].restore(String(parsedScripts?.[i] ?? ''))).trim();
+          // An empty answer must never overwrite a real script in the clone.
+          if (text) outNarrations.push({ index: s.index, text });
         });
         narrationCursor += group.length;
         narrationCharsThisCall += groupChars;
       }
 
-      return Response.json({ translated_narrations: outNarrations, next_index: narrationCursor, total: scripts.length });
+      return Response.json({
+        translated_narrations: outNarrations,
+        next_index: narrationCursor,
+        total: scripts.length,
+        ...(skippedNarrations.length > 0 ? { skipped_narrations: skippedNarrations } : {}),
+      });
     }
 
     let sourceText: string;
