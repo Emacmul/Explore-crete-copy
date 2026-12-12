@@ -9,6 +9,8 @@
 // The flag itself is computed server-side by getWalksForBackend (`has_text_import`) so
 // both the Admin Panel and Narr Studio see the same answer without an extra call, and
 // it rides along on the tour record / editor form.
+import { isRtlLanguage } from '@/lib/textDirection';
+
 export const AUDIO_LOCK_MESSAGE =
   'Audio for this tour can only be made after an edited text file has been imported. ' +
   'Use "Export texts", correct the file, then "Import corrected texts" — the audio tools come back straight after.';
@@ -24,6 +26,11 @@ export const AUDIO_LOCK_TITLE = 'Audio comes after the text import';
 // again, and a second import simply re-unlocks nothing new).
 export function isAudioLocked(walk) {
   if (!walk) return false;
+  // Hebrew and Arabic keep the system they already had (Enda, 2026-12-12): none of
+  // today's changes apply to them, so their audio tools are never locked and no text
+  // import is ever needed before making audio. Checked here — the one gate every audio
+  // tool asks — so the editors, the simulator and Update Audio all follow automatically.
+  if (isRtlLanguage(walk.target_language)) return false;
   const category = walk.tour_category;
   if (category !== 'WBT' && category !== 'DDV') return false;
   if (!walk.clone_of) return false;

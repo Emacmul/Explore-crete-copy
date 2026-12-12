@@ -321,6 +321,9 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // other field here: on failure the English captions stay and the narrator can
       // correct them by hand.
       const collectCaptions = async () => {
+        // Hebrew and Arabic keep the system they already had (Enda, 2026-12-12): photo
+        // captions are not translated for them — that arrived today with the rest.
+        if (isRtlLanguage(lang)) return [];
         progressState.captions = 'Translating the photo captions';
         paintProgress();
         try {
@@ -349,6 +352,10 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // stop with a script is done. Best-effort like everything else here: on failure the
       // master's script stays, and the Admin can still correct it through the text export.
       const collectNarrations = async () => {
+        // Same for the narration scripts (Enda, 2026-12-12): a Hebrew or Arabic clone
+        // arrives exactly as it always did — the master's script stays put and the
+        // narrator writes their own, with no narration translation and no text import.
+        if (isRtlLanguage(lang)) return [];
         progressState.narration = 'Translating the narration scripts';
         paintProgress();
         try {
@@ -939,7 +946,12 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
                   narrator exports their own clone's texts, corrects them and imports them
                   back without waiting for an Admin (Enda, 2026-12-12). The server still
                   confines a narrator to their own clone — never the English master. */}
-              <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
+              {/* Hebrew and Arabic keep the system they already had (Enda, 2026-12-12):
+                  today's Word round trip is not offered on their tours at all — no export,
+                  no import, no undo. They work exactly as they did before. */}
+              {!isRtlLanguage(editingWalk.target_language) && (
+                <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
+              )}
               {!editingWalk.clone_of && (
                 <Button
                   size="sm"
