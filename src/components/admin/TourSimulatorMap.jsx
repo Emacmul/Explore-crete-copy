@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Polyline, Marker, Circle, useMap } from 'react
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { calculateBearing, splitTrailRuns } from '@/lib/routeExport';
+import { escapeHtml } from '@/lib/escapeHtml';
 
 const R_EARTH = 6371000;
 
@@ -327,8 +328,12 @@ function moverIcon(bearing, isWalking) {
 // no interactive behaviour on this element at all for a new element to interfere with.
 function wpIcon(colour, emoji, size, opacity = 1, label = null) {
   const half = size / 2;
+  // The label is the waypoint's own name/code — narrator- and import-authored text — and
+  // Leaflet puts this string into the DOM as innerHTML, so it is escaped first. Without
+  // that, a waypoint title carrying markup would run as script inside whoever opens this
+  // map (security review, 2026-12-12).
   const labelHtml = label
-    ? `<div style="position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:2px;white-space:nowrap;background:rgba(15,23,42,0.88);color:#fff;font-size:10px;font-weight:600;line-height:1;padding:2px 5px;border-radius:4px;pointer-events:none;">${label}</div>`
+    ? `<div style="position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:2px;white-space:nowrap;background:rgba(15,23,42,0.88);color:#fff;font-size:10px;font-weight:600;line-height:1;padding:2px 5px;border-radius:4px;pointer-events:none;">${escapeHtml(label)}</div>`
     : '';
   return L.divIcon({
     className: '',
