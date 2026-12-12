@@ -257,18 +257,26 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       toast({ variant: 'destructive', title: 'Finish your current translation first', description: 'You already have a clone in progress. It needs to be finished before you can start another.' });
       return null;
     }
-    // Per Enda: a narrator — or an admin wearing the Narr hat — may only ever clone a
-    // given master tour ONCE, no matter the language, and no matter whether an earlier
-    // clone of it is finished or still in progress. Checked here too (client-side, so
-    // the toast is instant) as well as being the real, unbypassable gate inside
-    // cloneWalkForBackend — deliberately NOT skipped for `unrestricted`, unlike the
-    // active-clone check above: "wearing the Narr hat" is exactly who this applies to.
+    // Per Enda: a real narrator may only ever clone a given master tour ONCE, no matter
+    // the language, and no matter whether an earlier clone of it is finished or still in
+    // progress. An admin wearing the Narr hat may clone it again once every clone they
+    // made of it is published (Enda, 2026-12-12) — that's how one tour gets translated
+    // into a second and third language. Checked here too (client-side, so the toast is
+    // instant) as well as being the real, unbypassable gate inside cloneWalkForBackend.
     const myEmail = (user.email || '').toLowerCase();
-    const alreadyClonedByMe = myEmail && walks.some(
-      w => w.clone_of === original.id && (w.assigned_narrator_email || '').toLowerCase() === myEmail
-    );
+    const myClonesOfThis = myEmail
+      ? walks.filter(w => w.clone_of === original.id && (w.assigned_narrator_email || '').toLowerCase() === myEmail)
+      : [];
+    const allMyClonesPublished = myClonesOfThis.length > 0 && myClonesOfThis.every(w => w.finished && w.approved);
+    const alreadyClonedByMe = myClonesOfThis.length > 0 && !(unrestricted && allMyClonesPublished);
     if (alreadyClonedByMe) {
-      toast({ variant: 'destructive', title: 'Already cloned', description: `You've already cloned “${original.name}” once — it can only be translated by you into a single language.` });
+      toast({
+        variant: 'destructive',
+        title: 'Already cloned',
+        description: unrestricted
+          ? `You still have an unpublished translation of “${original.name}”. Publish that one first, then you can clone the tour again for another language.`
+          : `You've already cloned “${original.name}” once — it can only be translated by you into a single language.`,
+      });
       return null;
     }
     const alreadyPublished = walks.some(w => w.clone_of === original.id && w.finished && w.approved && (w.target_language || '').toLowerCase() === lang.toLowerCase());
@@ -538,13 +546,23 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // offered for cloning. This is deliberately unrelated to `approved` (published for
   // customer purchase): a tour can be ready for narrators long before it's ready to go
   // live, and going live is a separate, later Admin action (see handleTogglePublish).
-  // Per Enda: once this narrator (or admin-wearing-the-Narr-hat) identity has cloned a
-  // master tour, it must never show up in their own "Clone a tour to translate" list
-  // again — regardless of whether that clone is finished, published, or still
-  // untouched. A different narrator cloning the same master doesn't affect this list
-  // for anyone else. See the matching, unbypassable check in cloneWalkForBackend.
+  // Per Enda: once this narrator identity has cloned a master tour, it must never show up
+  // in their own "Clone a tour to translate" list again — regardless of whether that clone
+  // is finished, published, or still untouched. A different narrator cloning the same
+  // master doesn't affect this list for anyone else. See the matching, unbypassable check
+  // in cloneWalkForBackend.
+  //
+  // An ADMIN wearing the Narr hat is the one exception (Enda, 2026-12-12): once every
+  // clone they made of a master is published, that master comes back into their list so
+  // they can translate it into the next language (API → Dutch, published, then API →
+  // German). The dialog already hides languages that are published, so the same language
+  // can never be cloned twice. While a clone of theirs is still unfinished or sitting with
+  // an admin for review, the master stays out of the list until that one is published.
+  // A real narrator is unaffected — one clone per master, ever.
   const myClonedMasterIds = new Set(
-    walks.filter(w => w.clone_of && (w.assigned_narrator_email || '').toLowerCase() === (user.email || '').toLowerCase())
+    walks
+      .filter(w => w.clone_of && (w.assigned_narrator_email || '').toLowerCase() === (user.email || '').toLowerCase())
+      .filter(w => !(unrestricted && w.finished && w.approved))
       .map(w => w.clone_of)
   );
   const cloneableTours = walks.filter(w => !w.clone_of && w.admin_completed && !myClonedMasterIds.has(w.id));

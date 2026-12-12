@@ -17,13 +17,15 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // Admin, not only once an Admin has also approved/published it.
 //
 // Separately (and unlike that limit), a narrator — or an admin wearing the
-// Narr hat — may only ever clone a given master tour ONCE, ever, regardless
-// of finished/published state. See the narrSessionEmail check below.
+// Narr hat — may only clone a given master tour ONCE, ever, regardless of
+// finished/published state. See the narrSessionEmail check below.
 //
 // Admins (native or promoted) using their real Admin panel are exempt from
 // both of the above — that panel has no cloning action in the first place.
-// An admin wearing the Narr hat (logged into Narr Studio itself) is NOT
-// exempt from the once-per-tour rule, only from the one-active-clone limit.
+// An admin wearing the Narr hat (logged into Narr Studio itself) is exempt from
+// the one-active-clone limit, and may clone the same master again ONCE EVERY
+// CLONE THEY MADE OF IT IS PUBLISHED (Enda, 2026-12-12) — so one tour can be
+// translated into a second and third language one at a time.
 export default async function(req) {
   try {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
@@ -72,24 +74,34 @@ export default async function(req) {
 
     const allClonesOfThis = await base44.asServiceRole.entities.Walk.filter({ clone_of: original.id });
 
-    // Per Enda: a narrator — or an admin working through Narr Studio under their own
-    // narrator-style login ("wearing the narrator hat") — may only ever clone THIS
-    // master tour once. Not once per language: once, full stop, in whichever single
-    // language they pick that one time. Once cloned, this master drops out of that
-    // same person's own "Clone a tour to translate" list for good (see cloneableTours
-    // in BackendShell.jsx) — no matter whether that clone later gets finished,
-    // published, or is still untouched. This only ever looks at a Narr Studio session
-    // email (body.email, sent by narrAuth in BackendShell.jsx) — a genuine native
-    // Admin working through the real Admin panel never sends one, since that panel has
-    // no cloning action at all, so this never touches that case; a different narrator
-    // cloning this same master is completely unaffected too.
+    // Per Enda: a real narrator may only ever clone THIS master tour once — not once per
+    // language: once, full stop, in whichever single language they pick that one time.
+    // Once cloned, this master drops out of that same person's own "Clone a tour to
+    // translate" list for good (see cloneableTours in BackendShell.jsx).
+    //
+    // An admin wearing the Narr hat is the exception (Enda, 2026-12-12): once every clone
+    // they made of this master is PUBLISHED, they may clone it again for a different
+    // language — API → Dutch (published), then API → German. While any of their clones of
+    // it is still unfinished or awaiting review, they must publish that one first.
+    //
+    // This only ever looks at a Narr Studio session email (body.email, sent by narrAuth in
+    // BackendShell.jsx) — a genuine native Admin working through the real Admin panel
+    // never sends one, since that panel has no cloning action at all, so this never
+    // touches that case; a different narrator cloning this same master is unaffected.
     const narrSessionEmail = (body?.email ? String(body.email) : '').trim().toLowerCase();
     if (narrSessionEmail) {
-      const alreadyClonedByThisIdentity = allClonesOfThis.some(
+      const myClonesOfThis = allClonesOfThis.filter(
         (w: any) => (w.assigned_narrator_email || '').toLowerCase() === narrSessionEmail
       );
-      if (alreadyClonedByThisIdentity) {
-        return Response.json({ error: 'You have already cloned this tour once — it can only be translated by you into a single language.' }, { status: 409 });
+      if (myClonesOfThis.length > 0) {
+        const allPublished = myClonesOfThis.every((w: any) => w.finished && w.approved);
+        if (!(actor.kind === 'admin' && allPublished)) {
+          return Response.json({
+            error: actor.kind === 'admin'
+              ? 'You still have an unpublished translation of this tour. Publish that one first, then you can clone it again for another language.'
+              : 'You have already cloned this tour once — it can only be translated by you into a single language.',
+          }, { status: 409 });
+        }
       }
     }
 
