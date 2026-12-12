@@ -133,6 +133,20 @@ export default async function(req) {
     // immediately, no wait, before the whole translation is reported back as failed.
     const apiKeys = [apiKey, apiKey2].map(k => (k || '').trim()).filter(Boolean);
 
+    // Per Enda: "whenever possible use the Groq key, but if that jams, switch to the Google
+    // key" — the single-text path below has always done that, but the three batch modes
+    // (all stops, photo captions, narration scripts) were Groq-only, so a Groq rate limit
+    // left a fresh clone's stops and captions in English with nothing to fall back on.
+    // This is the same last-resort tier, applied to a whole array of strings in one call.
+    // Returns null when Google isn't configured for this person or its own call failed.
+    const googleBatchFallback = async (texts: string[], format: 'text' | 'html' = 'text'): Promise<string[] | null> => {
+      if (!(googleApiKey && String(googleApiKey).trim() && target_lang_code)) return null;
+      const googleResult = await translateWithGoogle(texts, target_lang_code, googleApiKey, format);
+      if (!googleResult.ok || !Array.isArray(googleResult.translations)) return null;
+      if (googleResult.translations.length !== texts.length) return null;
+      return googleResult.translations;
+    };
+
     // Per Enda's follow-up 124 report: a tour's title (e.g. "The Battle of the Rivers")
     // often appears again inside the narration itself, and there was nothing making sure
     // it actually got translated, or translated the SAME way twice. Fixed with two pieces
@@ -195,23 +209,32 @@ ${JSON.stringify(captions)}`,
         reasoning_effort: 'low',
         max_tokens: 3000,
       });
-      if (!captionResult.ok) {
-        return Response.json({ error: captionResult.error || 'Could not translate the captions right now.' }, { status: 502 });
+      let translatedCaptions: string[] | null = null;
+      if (captionResult.ok) {
+        const rawCaptionText = (captionResult.data?.choices?.[0]?.message?.content || '').trim();
+        try {
+          const start = rawCaptionText.indexOf('[');
+          const end = rawCaptionText.lastIndexOf(']');
+          const parsedCaptions = JSON.parse(rawCaptionText.slice(start, end + 1));
+          if (Array.isArray(parsedCaptions) && parsedCaptions.length === captions.length) {
+            translatedCaptions = parsedCaptions.map((c: any) => String(c ?? '').trim());
+          }
+        } catch {
+          translatedCaptions = null;
+        }
       }
-      const rawCaptionText = (captionResult.data?.choices?.[0]?.message?.content || '').trim();
-      let parsedCaptions: any = null;
-      try {
-        const start = rawCaptionText.indexOf('[');
-        const end = rawCaptionText.lastIndexOf(']');
-        parsedCaptions = JSON.parse(rawCaptionText.slice(start, end + 1));
-      } catch {
-        parsedCaptions = null;
-      }
-      if (!Array.isArray(parsedCaptions) || parsedCaptions.length !== captions.length) {
-        return Response.json({ error: 'The caption translation came back in an unexpected shape — the captions were left as they were.' }, { status: 502 });
+      // Groq refused (rate-limited or a real error) or answered in the wrong shape: Google
+      // steps in for the whole set in one call. A caption is short plain text, so its plain
+      // 'text' mode is the right one here.
+      if (!translatedCaptions) {
+        const googleCaptions = await googleBatchFallback(captions, 'text');
+        if (!googleCaptions) {
+          return Response.json({ error: captionResult.error || 'Could not translate the captions right now.' }, { status: 502 });
+        }
+        translatedCaptions = googleCaptions.map((c) => String(c ?? '').trim());
       }
       return Response.json({
-        translated_captions: parsedCaptions.map((c: any) => String(c ?? '').trim()),
+        translated_captions: translatedCaptions,
         count: captions.length,
       });
     }
@@ -247,6 +270,19 @@ ${JSON.stringify(captions)}`,
       const outWaypoints: any[] = [];
       let cursor = fromIndex;
       let charsThisCall = 0;
+
+      // Google's stand-in for one slice of stops: the titles and the descriptions go out as
+      // two arrays in the same order and come back the same way, which is then zipped back
+      // into the { t, d } shape the rest of this branch already works with. Returns null if
+      // Google isn't configured or its own call failed, so the caller can report the real
+      // Groq error instead of pretending nothing happened.
+      const googleStopsFor = async (slice: any[]) => {
+        const titles = await googleBatchFallback(slice.map((s) => s.title), 'text');
+        if (!titles) return null;
+        const descriptions = await googleBatchFallback(slice.map((s) => s.description), 'text');
+        if (!descriptions) return null;
+        return slice.map((s, i) => ({ t: titles[i], d: descriptions[i] }));
+      };
 
       while (cursor < stops.length && charsThisCall < 6000) {
         const group: any[] = [];
@@ -292,7 +328,10 @@ ${JSON.stringify(payload)}`,
             parsedStops = null;
           }
           if (!parsedStops) {
-            return Response.json({ error: 'The stop translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+            parsedStops = await googleStopsFor(group);
+            if (!parsedStops) {
+              return Response.json({ error: 'The stop translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+            }
           }
           break;
         }
@@ -304,7 +343,12 @@ ${JSON.stringify(payload)}`,
           attempt++;
           continue;
         }
-        return Response.json({ error: groqResult.error || 'Could not translate the stops right now.' }, { status: 502 });
+        // Groq refused: Google steps in for this whole slice before anything is given up on.
+        parsedStops = await googleStopsFor(group);
+        if (!parsedStops) {
+          return Response.json({ error: groqResult.error || 'Could not translate the stops right now.' }, { status: 502 });
+        }
+        break;
         }
 
         group.forEach((s: any, i: number) => {
@@ -436,6 +480,12 @@ ${JSON.stringify(payload)}`,
                 shapeAttempts = 0;
                 continue;
               }
+              // Google's last word on this one script before it is skipped and reported.
+              const googleOne = await googleBatchFallback(payload, 'html');
+              if (googleOne && googleOne.length === group.length) {
+                parsedScripts = googleOne;
+                break;
+              }
               skippedNarrations.push(group[0].index);
               break;
             }
@@ -448,6 +498,13 @@ ${JSON.stringify(payload)}`,
             await new Promise((resolve) => setTimeout(resolve, waitMs + 500));
             attempt++;
             continue;
+          }
+          // Groq refused: Google steps in for this slice — 'html' mode keeps <break> tags
+          // intact, exactly as the single-script fallback does.
+          const googleScripts = await googleBatchFallback(payload, 'html');
+          if (googleScripts && googleScripts.length === group.length) {
+            parsedScripts = googleScripts;
+            break;
           }
           return Response.json({ error: groqResult.error || 'Could not translate the narration right now.' }, { status: 502 });
         }

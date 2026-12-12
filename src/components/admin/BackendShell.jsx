@@ -23,6 +23,7 @@ import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCate
 import { toast } from '@/components/ui/use-toast';
 import { translateWalkField } from '@/lib/fieldTranslation';
 import { isRtlLanguage } from '@/lib/textDirection';
+import { LANGUAGE_CODE_BY_NAME, getGoogleTranslateCode } from '@/lib/i18n';
 
 /**
  * Shared back-end shell used by both the Admin route and the Narr route. Both
@@ -228,7 +229,16 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         let lastMessage = '';
         for (let attempt = 0; attempt < attempts; attempt += 1) {
           try {
-            const res = await base44.functions.invoke('translateScript', { ...payload, ...narrAuth });
+            const res = await base44.functions.invoke('translateScript', {
+              ...payload,
+              // Per Enda: "whenever possible use the Groq key, but if that jams, switch to the
+              // Google key." The batch calls never used to send the Google key at all, so the
+              // function had nothing to fall back on when Groq refused — these two fields are
+              // what let Google step in for a whole batch.
+              googleApiKey: myApiKeys?.google_tts_api_key || undefined,
+              target_lang_code: getGoogleTranslateCode(LANGUAGE_CODE_BY_NAME[lang] || ''),
+              ...narrAuth,
+            });
             const refusal = res?.data?.error;
             if (!refusal) return res;
             lastMessage = String(refusal);
