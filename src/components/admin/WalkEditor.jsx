@@ -31,6 +31,8 @@ import { toast } from '@/components/ui/use-toast';
 import { buildTourBackupZip } from '@/lib/tourBackupZip';
 import { DEFAULT_SAFETY_NOTES, WALK_SAFETY_NOTES } from '@/lib/defaultSafetyNotes';
 import SystemMessagesPanel from './SystemMessagesPanel';
+import AudioLockedNotice from './AudioLockedNotice';
+import { isAudioLocked } from '@/lib/tourAudioGate';
 import { DEFAULT_INTERESTS, INTEREST_ICON_MAP } from '@/lib/interestIcons';
 import InterestIcon from '@/components/ui/InterestIcon';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -106,6 +108,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   const isNarrator = userRole === 'narrator';
   console.log('WalkEditor mounted/rendering');
   const [form, setForm] = useState({ ...EMPTY_WALK, ...walk });
+  // Audio gate (Enda, 2026-12-12): a WalkAbout/DriveAbout gets audio only after an
+  // edited text file has been imported — the flag rides on the tour record itself.
+  const audioLocked = isAudioLocked(form);
   // Snapshot of the trail line as it stood at the last successful save (or at load).
   // Distance/Elevation auto-recompute on save ONLY when the trail line has actually
   // changed since then — so an admin can type a corrected figure (e.g. a real walked
@@ -2301,9 +2306,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             {tourTitleEditor}
             {tourDescriptionEditor}
             {tourSafetyNotesEditor}
-            {isDrivingAudioTour && (
-              <SystemMessagesPanel form={form} set={set} masterWalk={masterWalk} />
-            )}
+            {isDrivingAudioTour && (audioLocked
+              ? <AudioLockedNotice />
+              : <SystemMessagesPanel form={form} set={set} masterWalk={masterWalk} />)}
             <SaveButton onSave={triggerSave} saving={saving} canSave={canSave} />
           </div>
         )}
@@ -2366,6 +2371,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 importFiles={form.import_files || []}
                 onImportFilesChange={files => set('import_files', files)}
                 audioEnabled={isDrivingAudioTour}
+                audioLocked={audioLocked}
                 // Master's own waypoints: an RTL clone shows each stop's English original
                 // beside the translation box — see WaypointEnglishReference.
                 masterWaypoints={masterWalk?.waypoints || null}
@@ -2438,7 +2444,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           // used to have no save mechanism at all — every edit made here only ever
           // lived in this browser tab until you happened to switch to a different tab
           // that had its own Save Route button.
-          <TourSimulator jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
+          <TourSimulator audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
             // Per Enda's follow-up 53 report: this now also accepts an object of
             // several field:value pairs applied together in one rebuild, so
             // TourSimulator's onAudioChange (which used to make three separate calls

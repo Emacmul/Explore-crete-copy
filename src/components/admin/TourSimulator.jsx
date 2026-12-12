@@ -20,7 +20,7 @@ const ROLE_LABEL = { primary_start: 'Start', primary_stop: 'Stop', secondary: 'P
 // haversine/buildPath/posAtDistance/fmtDist/fmtTime/TICK_MS moved to
 // src/lib/simulatorGeometry.js (2026-09-27).
 
-export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled }) {
+export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled, audioLocked = false }) {
   const trailPath = form.trail_path || [];
   // Filtering out waypoints with no usable lat/lng means every index used inside this
   // component (selectedWpIndex, the map's per-marker index, jumpToWaypoint's
@@ -2049,6 +2049,7 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
                   </button>
                   <WaypointPaceEditor
                     key={selectedWpIndex}
+                    audioLocked={audioLocked}
                     waypoint={selectedWp}
                     fixedLanguage={targetLanguage}
                     onSave={(updates) => {
@@ -2176,6 +2177,7 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
                 <div className={speedMatchMode ? 'hidden' : ''}>
                 <NarrationTtsEditor
                   key={selectedWpIndex}
+                  audioLocked={audioLocked}
                   script={selectedWp.narration_script || ''}
                   audioUrl={selectedWp.audio_clip_url || ''}
                   doneLocked={doneLocked}

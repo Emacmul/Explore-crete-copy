@@ -9,6 +9,7 @@ import { parseScript, rebuildScript } from '@/lib/ttsParser';
 import { combineSegmentsToWav, blobToBase64 } from '@/lib/audioCombiner';
 import { getFnErrorMessage, withTimeout } from '@/lib/utils';
 import PronunciationDictionaryDialog from './PronunciationDictionaryDialog';
+import { AUDIO_LOCK_MESSAGE } from '@/lib/tourAudioGate';
 
 // Kept as its own small copy rather than importing NarrationTtsEditor's own
 // LANG_TO_CODE (not exported, and this component is deliberately self-contained —
@@ -123,7 +124,7 @@ const VOICE = 'NEUTRAL';
  * in-browser preview and never saves anything, same reasoning as leaving read-only
  * actions like Download unlocked elsewhere in this codebase.
  */
-export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, onAutoSave, onTestSubsegment, testDisabled, testDisabledReason, maxTestSpan = 1, doneLocked = false, onTestLocation, testLocationDisabled = false, testLocationDisabledReason, maxLocationTestSpan = 1, onTestTourSoFar, testTourSoFarDisabled = false, testTourSoFarDisabledReason, testCompleted = false, autoScrollToTest = false }) {
+export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, onAutoSave, onTestSubsegment, testDisabled, testDisabledReason, maxTestSpan = 1, doneLocked = false, onTestLocation, testLocationDisabled = false, testLocationDisabledReason, maxLocationTestSpan = 1, onTestTourSoFar, testTourSoFarDisabled = false, testTourSoFarDisabledReason, testCompleted = false, autoScrollToTest = false, audioLocked = false }) {
   // Per Enda's report (follow-up 59): this panel opened straight to "No Google TTS API
   // key found for your account yet" even with a real key saved. Follow-up 59 fixed the
   // FIRST cause (reading the key before its own async fetch had resolved at all — see
@@ -336,6 +337,12 @@ export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, on
     let cancelled = false;
     const parsed = parseScript(script);
     if (parsed.length === 0) return;
+    // Audio gate (Enda, 2026-12-12) — this panel's previews are generated audio too, so
+    // it waits for the edited text file's import like every other audio tool.
+    if (audioLocked) {
+      setError(AUDIO_LOCK_MESSAGE);
+      return;
+    }
     if (!keysLoadedOk) {
       setKeyCheckFailed(true);
       setError(`Could not check your saved API key (${keysError || 'unknown error'}) — this is NOT the same as having no key saved, the check itself just failed. Try again below.`);
@@ -497,6 +504,7 @@ export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, on
   // generated and when it's actually needed for combining/preview. Self-heals by
   // re-requesting fresh audio for just the one piece that failed to fetch.
   const regenerateSegmentAudio = async (seg) => {
+    if (audioLocked) return null;
     if (seg.type !== 'text' || !apiKeys.google_tts_api_key) return null;
     try {
       const languageCode = LANG_TO_CODE[fixedLanguage] || 'en-US';

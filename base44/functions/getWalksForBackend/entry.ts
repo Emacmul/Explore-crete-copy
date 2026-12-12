@@ -42,8 +42,21 @@ export default async function(req) {
 
     const all = await base44.asServiceRole.entities.Walk.list('-created_date');
 
+    // Audio gate (Enda, 2026-12-12): a WalkAbout/DriveAbout only gets its audio after an
+    // edited text file has been imported for it, so every tour handed out here carries
+    // whether that has happened yet. One query for the whole list rather than one per
+    // tour — the editors read the flag straight off the tour (src/lib/tourAudioGate.js).
+    const importRows = await base44.asServiceRole.entities.TourTextImport.list();
+    const importedWalkIds = new Set(
+      (Array.isArray(importRows) ? importRows : (importRows?.items || []))
+        .filter((row: any) => row?.undone !== true)
+        .map((row: any) => row?.walk_id)
+        .filter(Boolean),
+    );
+    const withImportFlag = (w: any) => ({ ...w, has_text_import: importedWalkIds.has(w.id) });
+
     if (actor.kind === 'admin') {
-      return Response.json({ walks: all });
+      return Response.json({ walks: all.map(withImportFlag) });
     }
 
     const email = actor.email.toLowerCase();
@@ -84,7 +97,7 @@ export default async function(req) {
 
     const ownClones = all
       .filter((w) => w.clone_of && (w.assigned_narrator_email || '').toLowerCase() === email)
-      .map(pickNarratorReadableWalk);
+      .map((w) => withImportFlag(pickNarratorReadableWalk(w)));
 
     const otherClonesMeta = all
       .filter((w) => w.clone_of && (w.assigned_narrator_email || '').toLowerCase() !== email)

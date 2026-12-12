@@ -1,0 +1,27 @@
+// --- The audio gate (Enda, 2026-12-12) --------------------------------------------
+// A WalkAbout (WBT) or DriveAbout (DDV) gets its narration audio ONLY after an edited
+// text file has been imported for that tour: the texts are exported, corrected in Word,
+// imported back, and only then is the audio made from those final words. Nothing about
+// how audio is generated changes — the existing tools (per-stop generate, simulator
+// audio, spoken system messages, Update Audio) simply stay locked until that import
+// exists, and come back the moment it does.
+//
+// The flag itself is computed server-side by getWalksForBackend (`has_text_import`) so
+// both the Admin Panel and Narr Studio see the same answer without an extra call, and
+// it rides along on the tour record / editor form.
+export const AUDIO_LOCK_MESSAGE =
+  'Audio for this tour can only be made after an edited text file has been imported. ' +
+  'Use "Export texts", correct the file, then "Import corrected texts" — the audio tools come back straight after.';
+
+export const AUDIO_LOCK_TITLE = 'Audio comes after the text import';
+
+// True for a WalkAbout/DriveAbout whose edited text file has not been imported yet.
+// A Walk/Hike has no audio at all, so it is never locked; a tour that has already been
+// imported once stays unlocked (its texts are settled — corrections can always be
+// imported again, and a second import simply re-unlocks nothing new).
+export function isAudioLocked(walk) {
+  if (!walk) return false;
+  const category = walk.tour_category;
+  if (category !== 'WBT' && category !== 'DDV') return false;
+  return walk.has_text_import !== true;
+}

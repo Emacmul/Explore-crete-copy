@@ -265,7 +265,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1131,6 +1131,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           // English master script nor clear the English reference for the
                           // whole tour — a walkabout/driveabout clone had no reference at all.
                           currentWalkId={walkId}
+                          audioLocked={audioLocked}
                           script={wp.narration_script || ''}
                           audioUrl={wp.audio_clip_url || ''}
                           onScriptChange={(val) => updateWaypoint(index, 'narration_script', val)}
@@ -1292,6 +1293,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           // Same as the narrator branch above — the clone's own id, so the
                           // English reference and its one-time removal behave identically.
                           currentWalkId={walkId}
+                          audioLocked={audioLocked}
                           script={wp.narration_script || ''}
                           audioUrl={wp.audio_clip_url || ''}
                           onScriptChange={(val) => updateWaypoint(index, 'narration_script', val)}

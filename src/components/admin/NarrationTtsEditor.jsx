@@ -9,6 +9,8 @@ import { base44 } from '@/api/base44Client';
 import { LANGUAGES } from '@/lib/languages';
 import { parseScript, rebuildScript, countCharacters, countBreaks } from '@/lib/ttsParser';
 import TtsSegmentCard from './TtsSegmentCard';
+import AudioLockedNotice from './AudioLockedNotice';
+import { AUDIO_LOCK_MESSAGE } from '@/lib/tourAudioGate';
 import TranslationPanel from './TranslationPanel';
 import OriginalScriptReference from './OriginalScriptReference';
 import { useEnglishReferenceHidden } from '@/lib/englishReference';
@@ -263,7 +265,7 @@ function hasWordingChange(originalSegs, attemptedText) {
 // effect below for why. Every other caller of this component (DrivingTourWaypointEditor,
 // SegmentScriptEditor) never hides it this way, so the default of `true` leaves them
 // completely unaffected.
-export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, onAudioChange, onAutoSave, fixedLanguage, waypointSegmentId, waypointSegmentTitle, doneLocked = false, currentWalkId, onTestSegment, isNarrator = false, visible = true, paceDistanceM = null, paceAvailableSec = null, paceSpeedKmh = null, paceAudioDurationSec = null, paceHasNext = null }) {
+export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, onAudioChange, onAutoSave, fixedLanguage, waypointSegmentId, waypointSegmentTitle, doneLocked = false, currentWalkId, onTestSegment, isNarrator = false, visible = true, paceDistanceM = null, paceAvailableSec = null, paceSpeedKmh = null, paceAudioDurationSec = null, paceHasNext = null, audioLocked = false }) {
   const { keys: apiKeys, reload: reloadApiKeys } = useNarratorApiKeys();
   const { uploadWithRetry, retrying: retryingUpload } = useAudioUploadRetry();
   // Per the 2026-10-05 report ("No Google TTS API key found" shown twice in an hour to
@@ -273,10 +275,16 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
   // saved must never be told it isn't. Returns the key string, or null when the server
   // genuinely confirms there is none.
   const ensureGoogleKey = useCallback(async () => {
+    // Audio gate (Enda, 2026-12-12): a WalkAbout/DriveAbout gets its audio only after an
+    // edited text file has been imported for it. EVERY generation path in this editor
+    // (Parse & Generate, Save This Part, a per-line save, the combined build, retry)
+    // asks for the key here first, so this one guard blocks them all with the same plain
+    // explanation — while the script text itself stays fully editable and translatable.
+    if (audioLocked) throw new Error(AUDIO_LOCK_MESSAGE);
     if (apiKeys.google_tts_api_key) return apiKeys.google_tts_api_key;
     const fresh = await reloadApiKeys();
     return fresh?.google_tts_api_key || null;
-  }, [apiKeys.google_tts_api_key, reloadApiKeys]);
+  }, [apiKeys.google_tts_api_key, reloadApiKeys, audioLocked]);
   const [selectedVoice, setSelectedVoice] = useState('NEUTRAL');
   const [selectedLanguage, setSelectedLanguage] = useState(fixedLanguage || 'English');
   const [error, setError] = useState('');
@@ -1748,6 +1756,8 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
         <Label className="text-white text-sm font-bold">Narration Script & TTS</Label>
         <span className="text-xs text-slate-400 ml-1">import, edit, generate audio</span>
       </div>
+
+      {audioLocked && <AudioLockedNotice compact />}
 
       <TranslationPanel
         onTranslated={(text) => {

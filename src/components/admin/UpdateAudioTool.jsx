@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { toast } from '@/components/ui/use-toast';
+import AudioLockedNotice from './AudioLockedNotice';
+import { isAudioLocked } from '@/lib/tourAudioGate';
 
 // How far apart (in seconds) the replacement's duration may be from the current
 // clip's before we flag it — the two are supposed to be near-identical (same
@@ -219,6 +221,20 @@ export default function UpdateAudioTool({ tours, onReplaceAudio }) {
           </p>
         </div>
         <TourPicker tours={tours} onSelect={(w) => setSelectedId(w.id)} />
+      </div>
+    );
+  }
+
+  // Audio gate (Enda, 2026-12-12): the final PCV audio is still audio — a
+  // WalkAbout/DriveAbout whose edited text file hasn't been imported yet has no settled
+  // words to record over, so this tool waits exactly like every other audio tool.
+  if (isAudioLocked(selectedWalk)) {
+    return (
+      <div className="space-y-4 max-w-3xl mx-auto">
+        <Button variant="ghost" size="sm" onClick={() => setSelectedId(null)} className="text-slate-300 hover:text-white gap-2 -ml-2">
+          <ChevronLeft className="w-4 h-4" /> Back to tours
+        </Button>
+        <AudioLockedNotice />
       </div>
     );
   }
