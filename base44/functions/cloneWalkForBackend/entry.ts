@@ -125,8 +125,19 @@ export default async function(req) {
     // was live before the cutover becomes cloneable again).
     const pairVersions = await base44.asServiceRole.entities.PublishedTour.filter({ family_id: original.id });
     const langLower = lang.toLowerCase();
+    // A published version only stands in the way while the clone it was published FROM is
+    // still there. Deleting that clone removes the translation itself — there is no work
+    // left to duplicate — so the language can be cloned again, and publishing the new clone
+    // later simply becomes the next version of the same (tour, language) pair, superseding
+    // the old one. Without this, a deleted clone kept a version behind that nothing could
+    // ever be cloned over again (Enda, 2026-12-12: deleted the Dutch API clone on purpose
+    // and was then refused with "A published Dutch version already exists").
+    const livingSourceIds = new Set(allClonesOfThis.map((w: any) => w.id));
     const hasActiveVersion = (Array.isArray(pairVersions) ? pairVersions : []).some(
-      (v: any) => v.status === 'active' && String(v.language || '').toLowerCase() === langLower,
+      (v: any) =>
+        v.status === 'active' &&
+        String(v.language || '').toLowerCase() === langLower &&
+        livingSourceIds.has(v.source_walk_id),
     );
     const hasLegacyPublished = allClonesOfThis.some(
       (w: any) => w.finished && w.approved && (w.target_language || '').toLowerCase() === langLower,
