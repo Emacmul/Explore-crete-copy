@@ -35,8 +35,10 @@
 import { LANGUAGE_CODE_BY_NAME, getTourLanguage } from '@/lib/i18n';
 import { getWaypointImages, getWaypointCaptions } from '@/lib/waypointImages';
 
+// Always upper-case: the [LANGUAGE: xx] line is written and compared in upper case, so a
+// file can never be rejected over "DE" versus "de" (Enda, 2026-12-12).
 export function tourLanguageCode(walk) {
-  return LANGUAGE_CODE_BY_NAME[getTourLanguage(walk)] || 'EN';
+  return String(LANGUAGE_CODE_BY_NAME[getTourLanguage(walk)] || 'EN').toUpperCase();
 }
 
 function usesSegmentTitle(walk) {
@@ -215,7 +217,7 @@ export function validateTourText(walk, parsed) {
   if (parsed.tourId !== walk.id) {
     errors.push(`This file belongs to a different tour ([TOUR ID: ${parsed.tourId}]), not the one you opened.`);
   }
-  if (parsed.language !== expectedLanguage) {
+  if (String(parsed.language || '').toUpperCase() !== expectedLanguage) {
     errors.push(`This file is marked [LANGUAGE: ${parsed.language}], but this tour's language is ${expectedLanguage}.`);
   }
 

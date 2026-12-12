@@ -36,7 +36,14 @@ export const TOUR_TEXT_LANGUAGE_CODES: Record<string, string> = {
 };
 
 export function tourTextLanguageCode(walk: any): string {
-  return TOUR_TEXT_LANGUAGE_CODES[walk?.target_language || 'English'] || 'EN';
+  const raw = String(walk?.target_language || 'English').trim();
+  const byName = TOUR_TEXT_LANGUAGE_CODES[raw];
+  if (byName) return byName;
+  // A clone may carry the 2-letter code instead of the language name (e.g. "de"), and the
+  // [LANGUAGE: xx] line is always upper case — compare on equal footing, never reject a
+  // correct file over its case.
+  if (/^[a-z]{2}$/i.test(raw)) return raw.toUpperCase();
+  return 'EN';
 }
 
 function usesSegmentTitle(walk: any) {
