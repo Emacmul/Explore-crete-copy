@@ -97,6 +97,13 @@ export default function Admin() {
         userRole="admin"
         isSuperAdmin={!!session.isSuperAdmin}
         authMode="narr"
+        // An Admin in this panel is exactly the "admin wearing a hat" case the clone
+        // rules already describe (Narr.jsx passes the same flag): they may clone a tour
+        // again for another language once every clone they made of it is published.
+        // Without it the panel treated an Admin like an ordinary narrator and refused
+        // with "you've already cloned this tour once" (Enda, 2026-12-12: deleted the
+        // Dutch API clone and could not start it again).
+        unrestricted={!!session.isAdmin}
         onLogout={handleLogout}
       />
     );
