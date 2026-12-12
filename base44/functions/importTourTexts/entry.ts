@@ -41,14 +41,26 @@ export default async function(req) {
     const body = await req.json().catch(() => ({}));
     const actor = await resolveActor(base44, body);
     if (!actor) return Response.json({ error: 'Not authorized' }, { status: 403 });
-    if (actor.kind !== 'admin') {
-      return Response.json({ error: 'Only Admins can import corrected texts.' }, { status: 403 });
-    }
 
     const walkId = String(body?.walk_id || '');
     if (!walkId) return Response.json({ error: 'walk_id is required' }, { status: 400 });
     const walk = await base44.asServiceRole.entities.Walk.get(walkId);
     if (!walk) return Response.json({ error: 'Tour not found.' }, { status: 404 });
+
+    // An Admin runs the round trip on any tour. A narrator runs it on their OWN translation
+    // clone only — never the English master (a clone must never alter it) and never another
+    // narrator's clone. That is what lets a narrator deliver their edited texts themselves
+    // instead of waiting for an Admin to import the file for them (Enda, 2026-12-12).
+    if (actor.kind !== 'admin') {
+      const ownsClone = !!walk.clone_of
+        && String(walk.assigned_narrator_email || '').trim().toLowerCase()
+          === String(actor.email || '').trim().toLowerCase();
+      if (!ownsClone) {
+        return Response.json({
+          error: 'You can only export and import the texts of your own translation clone.',
+        }, { status: 403 });
+      }
+    }
 
     const action = String(body?.action || 'import');
 

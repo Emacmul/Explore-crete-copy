@@ -15,7 +15,7 @@ import TourTextImportDialog from './TourTextImportDialog';
 // imported file could never be matched back to the right stops. It then builds the .docx
 // straight from what is on screen, so an Admin who has just corrected a title exports
 // exactly what they see.
-export default function TourTextTools({ walk, onImported, canImport = true }) {
+export default function TourTextTools({ walk, onImported }) {
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -88,36 +88,32 @@ export default function TourTextTools({ walk, onImported, canImport = true }) {
         {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
         Export texts
       </Button>
-      {canImport && (
-        <>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setImportOpen(true)}
-            disabled={!walk?.id}
-            className="bg-slate-700 border-slate-600 text-white hover:bg-slate-600 gap-2"
-          >
-            <FileUp className="w-4 h-4" /> Import corrected texts
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleUndo}
-            disabled={!canUndo || undoing}
-            title={canUndo ? 'Put back the texts from before the last import' : 'Nothing to undo yet'}
-            className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 gap-2 disabled:opacity-40"
-          >
-            {undoing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}
-            Undo last import
-          </Button>
-          <TourTextImportDialog
-            open={importOpen}
-            walk={walk}
-            onClose={() => setImportOpen(false)}
-            onImported={() => { refreshStatus(); if (onImported) onImported(); }}
-          />
-        </>
-      )}
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => setImportOpen(true)}
+        disabled={!walk?.id}
+        className="bg-slate-700 border-slate-600 text-white hover:bg-slate-600 gap-2"
+      >
+        <FileUp className="w-4 h-4" /> Import corrected texts
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={handleUndo}
+        disabled={!canUndo || undoing}
+        title={canUndo ? 'Put back the texts from before the last import' : 'Nothing to undo yet'}
+        className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 gap-2 disabled:opacity-40"
+      >
+        {undoing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}
+        Undo last import
+      </Button>
+      <TourTextImportDialog
+        open={importOpen}
+        walk={walk}
+        onClose={() => setImportOpen(false)}
+        onImported={() => { refreshStatus(); if (onImported) onImported(); }}
+      />
     </div>
   );
 }
