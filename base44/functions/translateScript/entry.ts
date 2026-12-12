@@ -95,7 +95,10 @@ export default async function(req) {
     // loaded): it translates every photo caption of the whole master tour in one call,
     // so it is neither a walk-level nor a waypoint-level field.
     const isCaptionTranslation = field === 'image_captions';
-    if (field && !isCaptionTranslation) {
+    // 'waypoint_texts' is its own mode too: every stop's title and short description of
+    // the whole master tour, translated in small batches in one call (Enda, 2026-12-12).
+    const isWaypointTextsTranslation = field === 'waypoint_texts';
+    if (field && !isCaptionTranslation && !isWaypointTextsTranslation) {
       const allowed = isWaypointField ? WAYPOINT_LEVEL_FIELDS : WALK_LEVEL_FIELDS;
       if (!allowed.includes(field)) {
         return Response.json({ error: 'Unknown field to translate' }, { status: 400 });
@@ -207,6 +210,111 @@ ${JSON.stringify(captions)}`,
         translated_captions: parsedCaptions.map((c: any) => String(c ?? '').trim()),
         count: captions.length,
       });
+    }
+
+    // ---- Every stop's title and short description (Enda, 2026-12-12) ------------------
+    // "Clone and translate" must leave nothing in English. Translating each stop's title
+    // and description as its own call walked straight into Groq's per-minute limit — a
+    // walking tour has 25+ stops and a DriveAbout 100+, so a clone could silently come back
+    // half in English (and driving-tour stops were skipped entirely). Here the MASTER's
+    // stops go out in small chunks as a JSON array of { t, d } and come back the same
+    // length and order, which the caller maps back onto its own stops by index.
+    if (isWaypointTextsTranslation) {
+      if (!masterWalk) {
+        return Response.json({ error: 'Could not find the original tour to translate its stops from — is this actually a clone?' }, { status: 400 });
+      }
+      const isDrivingMaster = masterWalk.route_type === 'driving_audio_tour';
+      const stops = (masterWalk.waypoints || []).map((wp: any, index: number) => ({
+        index,
+        title: String((isDrivingMaster ? (wp.segment_title || wp.name) : (wp.name || wp.segment_title)) || '').trim(),
+        description: String(wp.description || '').trim(),
+      })).filter((s: any) => s.title || s.description);
+      if (stops.length === 0) {
+        return Response.json({ translated_waypoints: [], next_index: 0, total: 0 });
+      }
+
+      // ONE call never translates a whole tour's worth of stops: a free Groq account allows
+      // only 8,000 tokens a minute, and a DriveAbout can carry 100+ stops. So each call
+      // translates a bounded slice starting at `fromIndex` and reports where to continue —
+      // the caller loops until next_index reaches total. Small sequential slices stay inside
+      // the token budget, and no single call runs long enough to time out.
+      const requestedFrom = Number.isInteger(body?.fromIndex) && body.fromIndex > 0 ? body.fromIndex : 0;
+      const fromIndex = Math.min(requestedFrom, stops.length);
+      const outWaypoints: any[] = [];
+      let cursor = fromIndex;
+      let charsThisCall = 0;
+
+      while (cursor < stops.length && charsThisCall < 6000) {
+        const group: any[] = [];
+        let groupChars = 0;
+        while (cursor + group.length < stops.length) {
+          const nextStop = stops[cursor + group.length];
+          const size = nextStop.title.length + nextStop.description.length + 40;
+          if (group.length > 0 && groupChars + size > 2000) break;
+          group.push(nextStop);
+          groupChars += size;
+        }
+
+        const payload = group.map((s: any) => ({ t: s.title, d: s.description }));
+        let attempt = 0;
+        let parsedStops: any = null;
+        while (!parsedStops) {
+        const groqResult = await callGroqWithKeyRotation(apiKeys, {
+          model: 'openai/gpt-oss-120b',
+          messages: [
+            {
+              role: 'system',
+              content: `You translate the stops of a self-guided tour app. In each object, "t" is the stop's short title and "d" is the description the visitor reads while standing there. You write natural, idiomatic ${target_language}, and you always address the reader with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei"). Keep place names as they are normally written in ${target_language}.`,
+            },
+            {
+              role: 'user',
+              content: `Translate the "t" and "d" of every object in this JSON array into ${target_language}. Keep the array exactly the same length and in the same order, keep each object's keys "t" and "d", and change nothing else. Return ONLY a JSON array.
+
+${JSON.stringify(payload)}`,
+            },
+          ],
+          temperature: 0.3,
+          reasoning_effort: 'low',
+          max_tokens: 4000,
+        });
+        if (groqResult.ok) {
+          const raw = String(groqResult.data?.choices?.[0]?.message?.content || '').trim();
+          try {
+            const start = raw.indexOf('[');
+            const end = raw.lastIndexOf(']');
+            const parsed = JSON.parse(raw.slice(start, end + 1));
+            if (Array.isArray(parsed) && parsed.length === group.length) parsedStops = parsed;
+          } catch {
+            parsedStops = null;
+          }
+          if (!parsedStops) {
+            return Response.json({ error: 'The stop translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+          }
+          break;
+        }
+        // Rate-limited: honour the wait Groq itself reported, then retry the SAME slice —
+        // never drop it, or those stops come back still in English.
+        if (groqResult.rateLimited && attempt < 3) {
+          const waitMs = Math.min(groqResult.retryAfterMs ?? 5000, 12000);
+          await new Promise((resolve) => setTimeout(resolve, waitMs + 500));
+          attempt++;
+          continue;
+        }
+        return Response.json({ error: groqResult.error || 'Could not translate the stops right now.' }, { status: 502 });
+        }
+
+        group.forEach((s: any, i: number) => {
+          outWaypoints.push({
+            index: s.index,
+            title: String(parsedStops[i]?.t ?? '').trim(),
+            description: String(parsedStops[i]?.d ?? '').trim(),
+          });
+        });
+        cursor += group.length;
+        charsThisCall += groupChars;
+      }
+
+      return Response.json({ translated_waypoints: outWaypoints, next_index: cursor, total: stops.length });
     }
 
     let sourceText: string;

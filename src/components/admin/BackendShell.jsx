@@ -188,23 +188,14 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     let current = saved;
     try {
       const tourFields = ['name', 'safety_notes', 'description', 'off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text'];
-      const isWalkingClone = current.route_type !== 'driving_audio_tour';
-      const waypoints = isWalkingClone ? (current.waypoints || []) : [];
 
-      // One translation task per field — all fired in parallel. Each task records where
-      // its result goes so a single patch can be assembled and saved in ONE call.
+      // One translation task per TOUR-LEVEL field — all fired in parallel. Each task records
+      // where its result goes so a single patch can be assembled and saved in ONE call.
+      // Stops are not done this way any more: see the batched stop call further down.
       const tasks = [];
       for (const field of tourFields) {
         if (!walkingMaster[field]) continue; // master has no text here — nothing to translate
         tasks.push({ kind: 'tour', field, titleOnly: field === 'name' });
-      }
-      if (isWalkingClone) {
-        for (let i = 0; i < waypoints.length; i++) {
-          for (const field of ['name', 'description']) {
-            if (!walkingMaster.waypoints?.[i]?.[field]) continue;
-            tasks.push({ kind: 'waypoint', index: i, field });
-          }
-        }
       }
 
       const results = await Promise.allSettled(tasks.map(t => translateWalkField({
@@ -219,24 +210,59 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       const errors = [];
       results.forEach((r, i) => {
         const t = tasks[i];
-        if (r.status === 'fulfilled') {
-          if (t.kind === 'tour') patch[t.field] = r.value;
-          else t._value = r.value; // waypoint values applied below
-        } else {
-          errors.push(`${t.kind === 'tour' ? t.field : `Stop ${t.index + 1} ${t.field}`}: ${r.reason?.message || r.reason}`);
-        }
+        if (r.status === 'fulfilled') patch[t.field] = r.value;
+        else errors.push(`${t.field}: ${r.reason?.message || r.reason}`);
       });
 
-      if (isWalkingClone) {
-        const newWaypoints = waypoints.map(wp => ({ ...wp }));
-        let wpChanged = false;
-        for (const t of tasks) {
-          if (t.kind === 'waypoint' && t._value != null) {
-            newWaypoints[t.index] = { ...newWaypoints[t.index], [t.field]: t._value };
-            wpChanged = true;
-          }
+      // Every stop's title and short description, in ONE batched call (Enda, 2026-12-12):
+      // a walk can carry 25+ stops and a DriveAbout 100+, so a call per stop walked straight
+      // into Groq's per-minute limit — which is why driving-tour stops were skipped here
+      // entirely and left in English. The batch covers BOTH tour types, so "Clone and
+      // translate" leaves nothing in English.
+      try {
+        // The backend translates a bounded slice per call (a free Groq account allows only
+        // 8,000 tokens a minute, and a DriveAbout can carry 100+ stops), so this walks
+        // forward until every stop is done.
+        const translatedStops = [];
+        let fromIndex = 0;
+        let total = null;
+        let guard = 0;
+        while (total === null || fromIndex < total) {
+          const stopRes = await base44.functions.invoke('translateScript', {
+            field: 'waypoint_texts',
+            walkId: current.id,
+            target_language: lang,
+            apiKey: myApiKeys?.groq_api_key,
+            apiKey2: myApiKeys?.groq_api_key_2,
+            fromIndex,
+            ...narrAuth,
+          });
+          const batch = stopRes?.data?.translated_waypoints;
+          if (!Array.isArray(batch) || batch.length === 0) break;
+          total = Number(stopRes?.data?.total ?? 0);
+          translatedStops.push(...batch);
+          fromIndex = Number(stopRes?.data?.next_index ?? fromIndex + batch.length);
+          guard += 1;
+          if (guard > 40) break;
         }
-        if (wpChanged) patch.waypoints = newWaypoints;
+        if (translatedStops.length > 0) {
+          const nextWaypoints = (current.waypoints || []).map(wp => ({ ...wp }));
+          const isDriving = current.route_type === 'driving_audio_tour';
+          for (const stop of translatedStops) {
+            const wp = nextWaypoints[stop.index];
+            if (!wp) continue;
+            if (stop.title) {
+              // Write the title back to the field this tour type actually displays as the
+              // stop's title (segment_title for a DriveAbout/WalkAbout, name otherwise).
+              if (isDriving && String(wp.segment_title || '')) wp.segment_title = stop.title;
+              else wp.name = stop.title;
+            }
+            if (stop.description) wp.description = stop.description;
+          }
+          patch.waypoints = nextWaypoints;
+        }
+      } catch (err) {
+        console.error('Stop translation failed (clone unaffected):', err);
       }
 
       // Photo captions (Enda, 2026-12-12, section 2.3): the reference photos are shared
@@ -333,10 +359,12 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // the clone dialog stays up ("Translating into <language>…") until every field is
       // translated and saved in a single write, then the editor opens with everything
       // already in the target language. No per-field saves, no flicker, no fields
-      // appearing one-by-one. Failed fields are left in English; the narrator's own
-      // "Translate" buttons cover them. Driving-tour per-stop text still translates on
-      // demand in TourSimulator (a driving tour can have dozens of stops, and firing
-      // that many Groq calls at clone time would hit Groq's per-minute rate limit).
+      // appearing one-by-one. Stop titles/descriptions and photo captions go through their
+      // own batched calls inside runCloneAutoTranslation — one call for all stops, one for
+      // all captions — because a call per stop hits Groq's per-minute limit and left tours
+      // half in English (Enda, 2026-12-12: everything must be translated in one go, for
+      // Walks, WalkAbouts and DriveAbouts alike). Failed fields are left in English and the
+      // narrator's own "Translate" buttons cover them.
       if (lang.toLowerCase() !== 'english') {
         saved = await runCloneAutoTranslation(saved, walkingMaster, lang);
       }
