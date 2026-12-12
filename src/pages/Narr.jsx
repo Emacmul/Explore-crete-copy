@@ -34,7 +34,18 @@ export default function Narr() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+      // A session saved before `isAdmin` was stored in it cannot tell an Admin wearing
+      // the Narr hat (role is always 'narrator' here) from a real narrator, so the
+      // admin-only tools stayed hidden for that person. Treat such a session as stale
+      // and ask for the password again, which stores the flag properly.
+      if (saved && typeof saved.isAdmin !== 'boolean') {
+        sessionStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      return saved;
+    } catch { return null; }
   });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
