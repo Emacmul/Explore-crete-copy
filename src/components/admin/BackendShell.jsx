@@ -840,8 +840,13 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
                 source for another clone. */}
             <div className="flex flex-wrap items-center gap-2 mb-3">
               {/* Admins only: the import is an admin action (the server refuses a
-                  narrator), so a narrator's editor never shows a button that would. */}
-              {userRole !== 'narrator' && (
+                  narrator), so a narrator's editor never shows a button that would.
+                  Per Enda: an ADMIN wearing the Narr hat is still an admin — the Narr
+                  page always reports the role as 'narrator', so `unrestricted` is what
+                  keeps the Word export/import visible there (it was missing from the
+                  Narr Studio editor entirely, which is where a translation clone is
+                  actually worked on). A real narrator still sees nothing. */}
+              {(unrestricted || userRole !== 'narrator') && (
                 <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
               )}
               {!editingWalk.clone_of && (
