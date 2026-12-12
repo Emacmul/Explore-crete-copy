@@ -210,7 +210,18 @@ export default async function(req) {
         waypoint_done: false,
         final_audio_applied: false,
       })),
-      segment_scripts: (original.segment_scripts || []).map((s: any) => ({ ...s })),
+      // Section 5 of Enda's 2026-12-12 instruction: a fresh clone carries NO audio.
+      // The scripts (text) are real tour content and carry over, but every generated
+      // audio link — the combined draft, the simulator draft and the finished PCV file —
+      // is a recording in the MASTER's language and voice, so it must not follow the
+      // clone, and the segment goes back to "draft" rather than looking finished.
+      segment_scripts: (original.segment_scripts || []).map((s: any) => ({
+        ...s,
+        combined_audio_url: '',
+        final_audio_url: '',
+        finished_audio_url: '',
+        status: 'draft',
+      })),
     };
 
     const saved = await base44.asServiceRole.entities.Walk.create(clone);

@@ -91,7 +91,11 @@ export default async function(req) {
       if (f in SYSTEM_MESSAGE_LABELS) return SYSTEM_MESSAGE_LABELS[f];
       return f === 'safety_notes' ? 'safety notes ("Before You Set Off")' : 'description ("About this walk")';
     }
-    if (field) {
+    // 'image_captions' is its own mode (handled below, right after the master tour is
+    // loaded): it translates every photo caption of the whole master tour in one call,
+    // so it is neither a walk-level nor a waypoint-level field.
+    const isCaptionTranslation = field === 'image_captions';
+    if (field && !isCaptionTranslation) {
       const allowed = isWaypointField ? WAYPOINT_LEVEL_FIELDS : WALK_LEVEL_FIELDS;
       if (!allowed.includes(field)) {
         return Response.json({ error: 'Unknown field to translate' }, { status: 400 });
@@ -143,6 +147,66 @@ export default async function(req) {
           masterWalk = await base44.asServiceRole.entities.Walk.get(String(cloneWalk.clone_of));
         }
       } catch { /* best-effort — see comment above */ }
+    }
+
+    // ---- Photo captions (Enda, 2026-12-12) -----------------------------------------
+    // The reference photos are Admin content shared by every language of a tour, but a
+    // caption is text, so a translation must translate it too. ONE call for the whole
+    // tour: the master's non-empty captions, in waypoint order, go out as a JSON array
+    // and come back as a JSON array of the same length and order, which the caller maps
+    // back onto its own captions position by position. One call instead of one per
+    // caption is deliberate — a tour can carry dozens of photos, and a call each would
+    // walk straight into Groq's per-minute limit.
+    if (isCaptionTranslation) {
+      const captions: string[] = [];
+      for (const wp of (masterWalk?.waypoints || [])) {
+        for (const caption of (wp?.image_captions || [])) {
+          const trimmed = String(caption || '').trim();
+          if (trimmed) captions.push(trimmed);
+        }
+      }
+      if (captions.length === 0) {
+        return Response.json({ error: 'The original tour has no photo captions to translate.' }, { status: 400 });
+      }
+      const captionResult = await callGroqWithKeyRotation(apiKeys, {
+        model: 'openai/gpt-oss-120b',
+        messages: [
+          {
+            role: 'system',
+            content: `You translate the short captions that sit under reference photos in a self-guided tour app. You always return natural, idiomatic captions in the target language, and you always address the reader with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").`,
+          },
+          {
+            role: 'user',
+            content: `Translate each caption in this JSON array into ${target_language}. Keep every one short, as a caption under a photo: no added sentences, no explanations, no quotes. Keep the array exactly the same length and in the same order.
+
+Return ONLY a JSON array of strings.
+
+${JSON.stringify(captions)}`,
+          },
+        ],
+        temperature: 0.3,
+        reasoning_effort: 'low',
+        max_tokens: 3000,
+      });
+      if (!captionResult.ok) {
+        return Response.json({ error: captionResult.error || 'Could not translate the captions right now.' }, { status: 502 });
+      }
+      const rawCaptionText = (captionResult.data?.choices?.[0]?.message?.content || '').trim();
+      let parsedCaptions: any = null;
+      try {
+        const start = rawCaptionText.indexOf('[');
+        const end = rawCaptionText.lastIndexOf(']');
+        parsedCaptions = JSON.parse(rawCaptionText.slice(start, end + 1));
+      } catch {
+        parsedCaptions = null;
+      }
+      if (!Array.isArray(parsedCaptions) || parsedCaptions.length !== captions.length) {
+        return Response.json({ error: 'The caption translation came back in an unexpected shape — the captions were left as they were.' }, { status: 502 });
+      }
+      return Response.json({
+        translated_captions: parsedCaptions.map((c: any) => String(c ?? '').trim()),
+        count: captions.length,
+      });
     }
 
     let sourceText: string;
@@ -243,7 +307,7 @@ ${promptText}`
           isWaypointField
             ? ((field === 'segment_title' || field === 'name') ? 'the short name of one stop along the tour, shown to a customer' : 'a short description of one stop along the tour, shown to a customer')
             : (field === 'safety_notes' ? 'a safety notice a customer reads before setting off on the tour' : 'a short description of the tour, shown to a customer browsing the app')
-        }. Keep it natural and clear in ${target_language}, in the same tone as the original, rather than a stiff word-for-word translation. Keep the same paragraph breaks as the original.${markersPresent ? ' The text may contain tokens like xxbrandphrase0xx or xxpronword0xx — copy each one through EXACTLY as written, never translate or explain it.' : ''}
+        }. Keep it natural and clear in ${target_language}, in the same tone as the original, rather than a stiff word-for-word translation. Always address the reader with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei"). Keep the same paragraph breaks as the original.${markersPresent ? ' The text may contain tokens like xxbrandphrase0xx or xxpronword0xx — copy each one through EXACTLY as written, never translate or explain it.' : ''}
 
 Return ONLY the translated text. No quotes, no explanations, no markdown.
 
@@ -255,7 +319,7 @@ CRITICAL RULES:
 1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration. Do not modify, move, translate, or remove them.
 2. The script may contain a handful of individual words or names written in a script OTHER than English — Greek letters, Cyrillic, Turkish, Italian, or Arabic — sitting inline among the otherwise-English sentence, for example a place or person's name. These are deliberately written in their original language and script so a pronunciation dictionary can recognise them later; that only works if the EXACT original spelling survives. Copy every one of these words through completely unchanged — same characters, same script, same spelling, in the same place in the sentence. NEVER translate them, NEVER transliterate them into ${target_language}'s script or into English, and NEVER replace them with a translated or "corrected" version, even where you recognise what the word means or the target language could plausibly use its own name for it. This rule applies even when ${target_language} itself uses that same script — still copy the word exactly as given rather than retyping it.
 3. Only translate the spoken narration text around those preserved words and between the break tags.
-4. Keep the translation natural and conversational, suitable for spoken audio narration.
+4. Keep the translation natural and conversational, suitable for spoken audio narration, and always address the listener with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").
 5. If the script starts with a title line, translate the title too (still preserving any inline foreign-script words per rule 2).
 6. The text may contain tokens that look like xxbrandphrase0xx, xxtitlephrase0xx or xxpronword0xx (a number in place of 0). These are placeholder markers — one for a protected brand phrase, one standing in for a tour title that's already been translated elsewhere, and one standing in for a word from the pronunciation dictionary that must stay exactly as it is. Copy each one through EXACTLY as written, unchanged, with no translation, explanation, or removal. They'll be swapped back for real text afterward.
 7. Return ONLY the translated text with break tags, any preserved foreign-script words, and any marker tokens intact. No explanations, no markdown, no commentary — just the translated script.

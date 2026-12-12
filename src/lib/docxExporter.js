@@ -166,6 +166,44 @@ export function buildScriptDocxBlob(script) {
 }
 
 /**
+ * Build a .docx Blob from an ARRAY of plain lines, one Word paragraph per line.
+ * Used by the tour text export (src/lib/tourTextExport.js): unlike buildScriptDocxBlob
+ * above, a caller can pass empty lines, which become empty paragraphs — the exported
+ * layout relies on them (a blank line between the heading and the description, and one
+ * line per photo caption even when that caption is empty).
+ * @param {string[]} lines
+ * @returns {Blob}
+ */
+export function buildLinesDocxBlob(lines) {
+  const paragraphs = (lines || [])
+    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line == null ? '' : String(line))}</w:t></w:r></w:p>`)
+    .join('');
+
+  const documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+    + '<w:body>' + paragraphs + '</w:body>'
+    + '</w:document>';
+
+  const contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    + '<Default Extension="xml" ContentType="application/xml"/>'
+    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    + '</Types>';
+
+  const relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+    + '</Relationships>';
+
+  return createZip([
+    { name: '[Content_Types].xml', content: contentTypesXml },
+    { name: '_rels/.rels', content: relsXml },
+    { name: 'word/document.xml', content: documentXml },
+  ]);
+}
+
+/**
  * Export a narration script as a .docx file, preserving <break> tags as text.
  * @param {string} script  The full script text (may contain <break .../> tags)
  * @param {string} filename  Download filename

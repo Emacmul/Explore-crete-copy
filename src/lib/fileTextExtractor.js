@@ -32,7 +32,7 @@ function readAsText(file) {
 // that "imports fine, then just stops partway through with nothing further to scroll to."
 // Escapes only genuinely bare ampersands; entities already written correctly (&amp;,
 // &lt;, &#39;, etc.) are left completely alone, so nothing gets double-escaped.
-function sanitizeXmlEntities(xmlString) {
+export function sanitizeXmlEntities(xmlString) {
   return xmlString.replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;');
 }
 
@@ -51,7 +51,7 @@ function sanitizeXmlEntities(xmlString) {
  * regardless of how the entry was originally written, which is what every real ZIP
  * reader actually relies on for this reason.
  */
-async function extractZipEntry(arrayBuffer, targetName) {
+export async function extractZipEntry(arrayBuffer, targetName) {
   const view = new DataView(arrayBuffer);
   const bytes = new Uint8Array(arrayBuffer);
 
@@ -249,6 +249,29 @@ function extractTextFromOdtXml(xml) {
     if (text.trim()) lines.push(text);
   }
   return lines.join('\n');
+}
+
+// Paragraph-preserving .docx reader, used only by the tour text export/import
+// (src/lib/tourTextFile.js). extractTextFromFile above deliberately drops blank
+// paragraphs (it wants narration text), but the tour text file's layout DEPENDS on them:
+// an empty caption line is a real caption, and blank lines separate the heading from the
+// description and the description from "Captions". Dropping them would shift every caption
+// in the file onto the wrong photo. So this returns every paragraph in document order,
+// empties included, exactly as Word saved them.
+export async function extractDocxParagraphLines(file) {
+  const buffer = await file.arrayBuffer();
+  const xml = await extractZipEntry(buffer, 'word/document.xml');
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(sanitizeXmlEntities(xml), 'text/xml');
+  if (doc.getElementsByTagName('parsererror').length > 0) {
+    throw new Error("This .docx file couldn't be read — please open it in Word, save it again, and upload that copy.");
+  }
+  const paragraphs = doc.getElementsByTagName('w:p');
+  const lines = [];
+  for (let i = 0; i < paragraphs.length; i++) {
+    lines.push(extractDocxParagraphText(paragraphs[i]).replace(/\u00a0/g, ' ').trimEnd());
+  }
+  return lines;
 }
 
 export async function extractTextFromFile(file) {

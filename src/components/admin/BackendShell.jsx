@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
-import { Loader2, LogOut, ShieldCheck, ArrowLeft, Mic, KeyRound } from 'lucide-react';
+import { Loader2, LogOut, ShieldCheck, ArrowLeft, Mic, KeyRound, Languages } from 'lucide-react';
 import { createPageUrl } from '@/utils';
 import { Link } from 'react-router-dom';
 import WalkEditor from './WalkEditor';
+import TourTextTools from './TourTextTools';
+import CloneTourDialog from './CloneTourDialog';
 import WalkAdminList from './WalkAdminList';
 import WalksDashboard from './WalksDashboard';
 import AdminStartScreen from './AdminStartScreen';
@@ -33,6 +35,8 @@ import { isRtlLanguage } from '@/lib/textDirection';
  */
 export default function BackendShell({ user, userRole, isSuperAdmin, authMode, unrestricted, onLogout }) {
   const [editingWalk, setEditingWalk] = useState(null);
+  // "Clone and translate" from inside an open English tour (Enda, 2026-12-12).
+  const [cloneOpen, setCloneOpen] = useState(false);
   const [view, setView] = useState('start');
   const [focusWaypointIndex, setFocusWaypointIndex] = useState(null);
   const [showApiKeysDialog, setShowApiKeysDialog] = useState(false);
@@ -235,6 +239,41 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         if (wpChanged) patch.waypoints = newWaypoints;
       }
 
+      // Photo captions (Enda, 2026-12-12, section 2.3): the reference photos are shared
+      // master content, but their captions are text and must be translated with
+      // everything else. One call for the whole tour — the backend reads the MASTER's
+      // captions and returns them in the same order, so each translated caption lands
+      // back on the clone's own caption at the same position. Best-effort like every
+      // other field here: on failure the English captions stay and the narrator can
+      // correct them by hand.
+      try {
+        const captionRes = await base44.functions.invoke('translateScript', {
+          field: 'image_captions',
+          walkId: current.id,
+          target_language: lang,
+          apiKey: myApiKeys?.groq_api_key,
+          apiKey2: myApiKeys?.groq_api_key_2,
+          ...narrAuth,
+        });
+        const translatedCaptions = captionRes?.data?.translated_captions;
+        if (Array.isArray(translatedCaptions) && translatedCaptions.length > 0) {
+          const baseWaypoints = patch.waypoints || current.waypoints || [];
+          let nextCaption = 0;
+          patch.waypoints = baseWaypoints.map((wp) => {
+            const captions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
+            if (!captions.some((c) => String(c || '').trim())) return wp;
+            return {
+              ...wp,
+              image_captions: captions.map((c) => (
+                String(c || '').trim() ? (translatedCaptions[nextCaption++] ?? c) : c
+              )),
+            };
+          });
+        }
+      } catch (err) {
+        console.error('Caption translation failed (clone unaffected):', err);
+      }
+
       // Save everything in ONE call — one network round trip, one setWalks update, no flicker.
       if (Object.keys(patch).length > 0) {
         const saveResponse = await callWalkFn('saveWalkForBackend', { id: current.id, patch });
@@ -306,6 +345,20 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       toast({ variant: 'destructive', title: 'Clone failed', description: err?.message || 'Could not create the clone. A tour with this code may already exist.' });
       return null;
     }
+  };
+
+  // After a successful text import (or an undo), the stored tour is the truth — pull it
+  // back into the editor rather than leaving the texts that were just replaced on screen.
+  // A plain export also comes back with the waypoint IDs it has just assigned.
+  const handleTourTextsChanged = async (updated) => {
+    if (updated?.waypoints) {
+      setEditingWalk((w) => (w ? { ...w, waypoints: updated.waypoints } : w));
+      return;
+    }
+    const data = await callWalkFn('getWalksForBackend', {});
+    const list = data.walks || [];
+    setWalks(list);
+    setEditingWalk((w) => (w ? (list.find((x) => x.id === w.id) || null) : null));
   };
 
   // Ticking "finished" on a clone sends it to admins for review (and back, if unticked).
@@ -709,17 +762,59 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // keeps this reading-width cap unchanged.
       <main className={`${editingWalk !== null ? 'p-4' : 'max-w-6xl mx-auto p-4'}${editingWalk !== null && isRtlLanguage(editingWalk.target_language) ? ' rtl-fields' : ''}`}>
         {editingWalk !== null ? (
-          <WalkEditor
-            walk={editingWalk}
-            onSave={handleSave}
-            onCancel={() => { setEditingWalk(null); setFocusWaypointIndex(null); }}
-            userRole={userRole}
-            focusWaypointIndex={focusWaypointIndex}
-            onToggleFinished={handleToggleFinished}
-            onTogglePublish={handleTogglePublish}
-            onToggleAdminCompleted={handleToggleAdminCompleted}
-            allWalks={walks}
-          />
+          <>
+            {/* Tour-level actions that work on the whole tour's texts, kept above the
+                editor's own tab bar so they're reachable from every tab (Enda,
+                2026-12-12): the Word export/import round trip on every tour, and
+                "Clone and translate" on English masters only — a clone is never a
+                source for another clone. */}
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              {/* Admins only: the import is an admin action (the server refuses a
+                  narrator), so a narrator's editor never shows a button that would. */}
+              {userRole !== 'narrator' && (
+                <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
+              )}
+              {!editingWalk.clone_of && (
+                <Button
+                  size="sm"
+                  onClick={() => setCloneOpen(true)}
+                  className="h-8 text-xs gap-1.5 bg-purple-600 hover:bg-purple-700"
+                  title="Make a translation of this English tour. Only English tours can be cloned, and a clone is never a source for another clone."
+                >
+                  <Languages className="w-3.5 h-3.5" /> Clone and translate
+                </Button>
+              )}
+              <CloneTourDialog
+                open={cloneOpen}
+                tour={editingWalk}
+                excludedLanguages={new Set(
+                  walks
+                    .filter((w) => w.clone_of === editingWalk.id && w.finished && w.approved && w.target_language)
+                    .map((w) => String(w.target_language).toLowerCase()),
+                )}
+                onClose={() => setCloneOpen(false)}
+                onConfirm={async (language) => {
+                  const created = await handleCloneTour(editingWalk, language);
+                  if (created) {
+                    setCloneOpen(false);
+                    setEditingWalk(created);
+                  }
+                }}
+              />
+            </div>
+            <WalkEditor
+              key={`${editingWalk.id}:${editingWalk.updated_date || ''}`}
+              walk={editingWalk}
+              onSave={handleSave}
+              onCancel={() => { setEditingWalk(null); setFocusWaypointIndex(null); }}
+              userRole={userRole}
+              focusWaypointIndex={focusWaypointIndex}
+              onToggleFinished={handleToggleFinished}
+              onTogglePublish={handleTogglePublish}
+              onToggleAdminCompleted={handleToggleAdminCompleted}
+              allWalks={walks}
+            />
+          </>
         ) : view === 'users' ? (
           <UsersManager isSuperAdmin={isSuperAdmin} narrAuth={narrAuth} />
         ) : view === 'loginlog' && isSuperAdmin ? (

@@ -339,7 +339,7 @@
           },
           "image_urls": {
             "default": [],
-            "description": "Admin-uploaded reference photos for this waypoint, max 5 (src/lib/waypointImages.js MAX_WAYPOINT_IMAGES), as public storage URLs. Set from the Photos section of the Waypoints tab in EVERY tour type \u2014 Walk/Hike, WalkAbout and DriveAbout alike \u2014 because customers use them as visual navigation aids and points of interest (a rare flower, an ancient water well\u2026) while doing the tour. CRITICAL: this field MUST stay declared here. Base44 silently drops any waypoint field not declared in this schema at save time \u2014 that is exactly what used to happen to waypoint photos (Enda's report, 2026-09-27): they survived in the editor's in-memory form but were discarded on every save, so they were gone the next time the tour loaded. getWaypointImages() reads this field, falling back to the older single image_url.",
+            "description": "Admin-uploaded reference photos for this waypoint, max 5 (src/lib/waypointImages.js MAX_WAYPOINT_IMAGES), as public storage URLs. Set from the Photos section of the Waypoints tab in EVERY tour type \u2014 Walk/Hike, WalkAbout and DriveAbout alike \u2014 because customers use them as visual navigation aids and points of interest (a rare flower, an ancient well\u2026) while doing the tour. CRITICAL: this field MUST stay declared here. Base44 silently drops any waypoint field not declared in this schema at save time \u2014 that is exactly what used to happen to waypoint photos (Enda's report, 2026-09-27): they survived in the editor's in-memory form but were discarded on every save, so they were gone the next time the tour loaded. getWaypointImages() reads this field, falling back to the older single image_url.",
             "items": {
               "type": "string"
             },
@@ -418,6 +418,10 @@
               "primary_stop",
               "secondary"
             ],
+            "type": "string"
+          },
+          "waypoint_uid": {
+            "description": "Permanent, opaque identity for this waypoint \u2014 e.g. 'wp_7f3a91c4'. Never derived from its code, its segment, its position or its coordinates, so reordering waypoints, inserting a new stop earlier in the tour or editing a code can never make two waypoints swap identities. Shown to the Admin only inside the exported text file ([WAYPOINT ID: \u2026]) and used by the import to match each edited block back to exactly the waypoint it came from. Assigned once, when the waypoint is created or first exported, and never changed afterwards. MUST stay declared here for the same reason as image_urls \u2014 Base44 silently drops any waypoint field not declared in this schema on save, which is what made this field disappear on every save before it was declared (src/lib/routeExport.js's waypointDepositoryKey already relied on it).",
             "type": "string"
           }
         },

@@ -27,6 +27,9 @@ import { isUsableAudioUrl, collectAudioReadinessIssues } from '../../shared/walk
 // clone — see shared/waypointImageSync.ts for the full reasoning (images are
 // language-neutral Admin content; clones of any state receive them automatically).
 import { waypointKey, propagateWaypointImages } from '../../shared/waypointImageSync.ts';
+// Permanent waypoint identities (Enda, 2026-12-12) — the text export/import matches stops
+// by waypoint_uid alone, so every save has to keep them intact. See preserveWaypointUids.
+import { preserveWaypointUids } from '../../shared/tourTextFields.ts';
 
 // NOTE (2026-09-25): this function's DEPLOYMENT is wedged — four re-saves across two
 // days never reached the deployed endpoint, which still runs pre-lock code. The
@@ -238,6 +241,12 @@ export default async function(req) {
             }
           }
         }
+        // Permanent waypoint identities (Enda, 2026-12-12): the text export/import
+        // matches stops by waypoint_uid alone, so a save must never drop one. See
+        // preserveWaypointUids for why the browser can be holding a copy without them.
+        if (Array.isArray(patch.waypoints)) {
+          patch.waypoints = preserveWaypointUids(existingBeforeSave?.waypoints, patch.waypoints);
+        }
         const saved = await base44.asServiceRole.entities.Walk.update(String(id), patch);
 
         // Image propagation (2026-10-12, see waypointImagesKey above): on every admin
@@ -341,7 +350,10 @@ export default async function(req) {
       if (f in patch) allowed[f] = patch[f];
     }
     if ('waypoints' in patch) {
-      allowed.waypoints = mergeNarratorWaypoints(existing.waypoints, patch.waypoints, existing.route_type !== 'driving_audio_tour');
+      allowed.waypoints = preserveWaypointUids(
+        existing.waypoints,
+        mergeNarratorWaypoints(existing.waypoints, patch.waypoints, existing.route_type !== 'driving_audio_tour'),
+      );
     }
     if ('segment_scripts' in patch) {
       allowed.segment_scripts = mergeNarratorSegmentScripts(existing.segment_scripts, patch.segment_scripts);

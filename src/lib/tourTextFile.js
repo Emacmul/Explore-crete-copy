@@ -1,0 +1,266 @@
+// Tour text export / import — the plain-language file an Admin edits in Microsoft Word.
+//
+// One format, one parser, one set of rules, shared by the Export button and the Import
+// button so the two can never drift apart. The layout is fixed by Enda (2026-12-12):
+//
+//   [TOUR ID: abc123]  [LANGUAGE: DE]
+//   Agios Konstantinos 1: Profitis Ilias
+//
+//   [WAYPOINT ID: wp_7f3a91c4]
+//   API1a-PS - Parkplatz Agios Konstantinos.
+//
+//   Das ist der Start- und Endpunkt der Wanderung. …
+//
+//   Captions
+//   Parkplatz Agios Konstantinos
+//
+// Only three things are ever editable in the file: the title (after " - "), the
+// description, and the captions — one line per photo, in photo order, an empty line for
+// an empty caption. The bracketed IDs are the real database identities: the tour's own
+// record id, and each waypoint's permanent waypoint_uid. Waypoints are matched by that
+// uid ALONE — never by position, code or text — so reordering or renaming a stop can
+// never make an import land on the wrong one.
+//
+// Titles: a DriveAbout stop's customer-facing title is its segment title, every other
+// tour type's is the stop's name. Whichever field a stop actually uses is the one the
+// file shows and the one an import writes back, so the round trip never silently moves
+// text into a field the app doesn't display for that tour type.
+import { LANGUAGE_CODE_BY_NAME, getTourLanguage } from '@/lib/i18n';
+import { getWaypointImages, getWaypointCaptions } from '@/lib/waypointImages';
+
+export function tourLanguageCode(walk) {
+  return LANGUAGE_CODE_BY_NAME[getTourLanguage(walk)] || 'EN';
+}
+
+function usesSegmentTitle(walk) {
+  return walk?.route_type === 'driving_audio_tour';
+}
+
+export function waypointTitleOf(walk, wp) {
+  const segmentTitle = String(wp?.segment_title || '');
+  const name = String(wp?.name || '');
+  return usesSegmentTitle(walk) ? (segmentTitle || name) : (name || segmentTitle);
+}
+
+export function applyWaypointTitle(walk, wp, title) {
+  if (usesSegmentTitle(walk) && String(wp?.segment_title || '')) {
+    return { ...wp, segment_title: title };
+  }
+  return { ...wp, name: title };
+}
+
+// ---------------------------------------------------------------------------------
+// Export
+// ---------------------------------------------------------------------------------
+
+export function buildTourTextLines(walk) {
+  const lines = [
+    `[TOUR ID: ${walk.id}]  [LANGUAGE: ${tourLanguageCode(walk)}]`,
+    walk.name || '',
+    '',
+  ];
+  for (const wp of walk.waypoints || []) {
+    lines.push(`[WAYPOINT ID: ${wp.waypoint_uid || ''}]`);
+    lines.push(`${wp.segment_id || ''} - ${waypointTitleOf(walk, wp)}`);
+    lines.push('');
+    const description = String(wp.description || '');
+    if (description) lines.push(...description.split('\n'));
+    lines.push('');
+    lines.push('Captions');
+    const images = getWaypointImages(wp);
+    const captions = getWaypointCaptions(wp);
+    for (let i = 0; i < images.length; i++) lines.push(captions[i] || '');
+    lines.push('');
+  }
+  return lines;
+}
+
+function sanitizeFileNamePart(text) {
+  return String(text || '')
+    .normalize('NFKD')
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_');
+}
+
+// Names already handed out in this browser session — two exports of the same tour in the
+// same minute must never produce the same file name (Enda's rule: every export is unique).
+const usedFileNames = new Set();
+
+export function tourTextFileName(walk) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const base = `${sanitizeFileNamePart(walk.name)}_${tourLanguageCode(walk)}_${stamp}`;
+  let name = `${base}.docx`;
+  let n = 2;
+  while (usedFileNames.has(name)) {
+    name = `${base}_${n}.docx`;
+    n += 1;
+  }
+  usedFileNames.add(name);
+  return name;
+}
+
+// ---------------------------------------------------------------------------------
+// Import
+// ---------------------------------------------------------------------------------
+
+const TOUR_HEADER_RE = /^\[TOUR ID:\s*(.+?)\]\s+\[LANGUAGE:\s*(.+?)\]/i;
+const WAYPOINT_HEADER_RE = /^\[WAYPOINT ID:\s*(.+?)\]/i;
+
+/**
+ * Parse the paragraph lines of an exported (and then Word-edited) .docx.
+ * Returns { tourId, language, waypoints: [{ id, title, description, captionLines }] }.
+ * Throws a plain Error with a message meant for the Admin when the file isn't the
+ * expected shape at all — everything that needs to name a specific waypoint is left to
+ * validateTourText below.
+ */
+export function parseTourTextLines(rawLines) {
+  const lines = (rawLines || []).map((l) => String(l == null ? '' : l).replace(/\u00a0/g, ' ').trimEnd());
+  const headerIndex = lines.findIndex((l) => l.trim());
+  if (headerIndex < 0) throw new Error('This file is empty.');
+  const header = lines[headerIndex].match(TOUR_HEADER_RE);
+  if (!header) {
+    throw new Error('The first line must read [TOUR ID: …]  [LANGUAGE: …]. This does not look like a file exported from Explore Crete.');
+  }
+  const tourId = header[1].trim();
+  const language = header[2].trim().toUpperCase();
+
+  const blocks = [];
+  let current = null;
+  for (let i = headerIndex + 1; i < lines.length; i++) {
+    const line = lines[i];
+    const wpMatch = line.match(WAYPOINT_HEADER_RE);
+    if (wpMatch) {
+      current = { id: wpMatch[1].trim(), lines: [] };
+      blocks.push(current);
+      continue;
+    }
+    if (current) current.lines.push(line);
+  }
+
+  const waypoints = blocks.map((block) => {
+    const body = block.lines;
+    const headingIndex = body.findIndex((l) => l.trim());
+    const heading = headingIndex >= 0 ? body[headingIndex] : '';
+    const dash = heading.indexOf(' - ');
+    const title = (dash >= 0 ? heading.slice(dash + 3) : heading).trim();
+
+    const afterHeading = headingIndex >= 0 ? body.slice(headingIndex + 1) : [];
+    const captionsIndex = afterHeading.findIndex((l) => l.trim().toLowerCase() === 'captions');
+    const descriptionLines = captionsIndex >= 0 ? afterHeading.slice(0, captionsIndex) : afterHeading;
+    while (descriptionLines.length && !descriptionLines[0].trim()) descriptionLines.shift();
+    while (descriptionLines.length && !descriptionLines[descriptionLines.length - 1].trim()) descriptionLines.pop();
+
+    return {
+      id: block.id,
+      title,
+      description: descriptionLines.join('\n'),
+      captionLines: captionsIndex >= 0 ? afterHeading.slice(captionsIndex + 1) : null,
+    };
+  });
+
+  return { tourId, language, waypoints };
+}
+
+/**
+ * Check a parsed file against the tour it is being imported into.
+ * Returns { errors: string[], waypoints: [{ id, title, description, captions }] } — the
+ * resolved captions array is only meaningful when errors is empty.
+ * Nothing here writes anything; the caller shows the errors and stops.
+ */
+export function validateTourText(walk, parsed) {
+  const errors = [];
+  const expectedLanguage = tourLanguageCode(walk);
+  if (parsed.tourId !== walk.id) {
+    errors.push(`This file belongs to a different tour ([TOUR ID: ${parsed.tourId}]), not the one you opened.`);
+  }
+  if (parsed.language !== expectedLanguage) {
+    errors.push(`This file is marked [LANGUAGE: ${parsed.language}], but this tour's language is ${expectedLanguage}.`);
+  }
+
+  const tourWaypoints = walk.waypoints || [];
+  const byUid = new Map(tourWaypoints.filter((wp) => wp.waypoint_uid).map((wp) => [wp.waypoint_uid, wp]));
+  if (tourWaypoints.length > 0 && byUid.size === 0) {
+    errors.push('This tour\'s stops have no permanent IDs yet. Export it once first, then edit that file.');
+  }
+
+  const seen = new Set();
+  const resolved = [];
+  for (const block of parsed.waypoints) {
+    const wp = byUid.get(block.id);
+    const label = wp ? (wp.segment_id || block.id) : block.id;
+    if (!wp) {
+      errors.push(`Waypoint ${block.id} in the file does not exist in this tour.`);
+      continue;
+    }
+    if (seen.has(block.id)) {
+      errors.push(`Waypoint ${label} appears more than once in the file.`);
+      continue;
+    }
+    seen.add(block.id);
+
+    const imageCount = getWaypointImages(wp).length;
+    const captionLines = block.captionLines == null ? [] : block.captionLines.slice();
+    if (block.captionLines == null) {
+      errors.push(`Waypoint ${label}: the word "Captions" is missing after the description.`);
+    } else {
+      // Word routinely leaves a trailing empty paragraph or two at the end of a block;
+      // those are not captions. Anything beyond that is a real count mismatch.
+      while (captionLines.length > imageCount && !captionLines[captionLines.length - 1].trim()) captionLines.pop();
+      if (captionLines.length !== imageCount) {
+        errors.push(`Waypoint ${label}: the file has ${captionLines.length} caption line(s), but this stop has ${imageCount} image(s).`);
+      }
+    }
+    if (!block.title.trim()) errors.push(`Waypoint ${label}: the title is empty.`);
+    if (!block.description.trim()) errors.push(`Waypoint ${label}: the description is empty.`);
+
+    resolved.push({
+      id: block.id,
+      title: block.title,
+      description: block.description,
+      captions: captionLines.map((c) => c.trim()),
+    });
+  }
+
+  for (const wp of tourWaypoints) {
+    if (!wp.waypoint_uid) continue;
+    if (!seen.has(wp.waypoint_uid)) {
+      errors.push(`Waypoint ${wp.segment_id || wp.waypoint_uid} is missing from the file.`);
+    }
+  }
+
+  return { errors, waypoints: resolved };
+}
+
+/**
+ * Build the old/new comparison the Admin reviews before confirming.
+ * Only real differences are listed — an untouched waypoint produces no entries at all.
+ */
+export function buildTourTextChanges(walk, imported) {
+  const byUid = new Map((walk.waypoints || []).map((wp) => [wp.waypoint_uid, wp]));
+  const changes = [];
+  for (const block of imported) {
+    const wp = byUid.get(block.id);
+    if (!wp) continue;
+    const oldTitle = waypointTitleOf(walk, wp);
+    const oldDescription = String(wp.description || '');
+    const oldCaptions = getWaypointCaptions(wp).slice(0, getWaypointImages(wp).length);
+    const captionChanges = [];
+    block.captions.forEach((caption, index) => {
+      const before = oldCaptions[index] || '';
+      if (before !== caption) captionChanges.push({ index, before, after: caption });
+    });
+    if (oldTitle === block.title && oldDescription === block.description && captionChanges.length === 0) continue;
+    changes.push({
+      uid: block.id,
+      code: wp.segment_id || '',
+      title: oldTitle !== block.title ? { before: oldTitle, after: block.title } : null,
+      description: oldDescription !== block.description ? { before: oldDescription, after: block.description } : null,
+      captions: captionChanges,
+    });
+  }
+  return changes;
+}

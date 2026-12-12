@@ -1,0 +1,235 @@
+// importTourTexts — the Import / Undo half of the tour text round trip (Enda, 2026-12-12).
+//
+// The Admin downloads "Export texts" from a tour, edits titles / descriptions / captions
+// in Word, and uploads it again. This function is the ONLY place that writes those texts.
+//
+// Rules it enforces, all or nothing (any failure changes nothing at all):
+//  - the file's [TOUR ID] must be this exact tour's record id;
+//  - its [LANGUAGE] must be this tour's own language (EN for the English master, the
+//    clone's target_language for a translation);
+//  - every [WAYPOINT ID] must exist in the tour, and every waypoint of the tour must
+//    appear in the file — matched by that permanent uid alone, never by position, code
+//    or text;
+//  - each waypoint's caption lines must number exactly its photos;
+//  - no title and no description may be empty.
+//
+// It replaces ONLY title, description and captions. Codes, coordinates, order, images,
+// audio, prices and every other setting are carried through untouched — the new
+// waypoints array is the stored one with just those three things written over.
+//
+// Before the write it stores the previous texts in a TourTextImport row, which is what
+// "Undo last import" puts back, and what the "Create audio" button reads to know a
+// successful import has happened on this tour.
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { resolveActor } from '../../shared/backendActor.ts';
+import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
+import {
+  tourTextLanguageCode,
+  waypointTitleOf,
+  applyWaypointTitle,
+  waypointImageCount,
+  newWaypointUid,
+} from '../../shared/tourTextFields.ts';
+
+export default async function(req) {
+  try {
+    const base44 = wrapClientWithRetry(createClientFromRequest(req));
+    const body = await req.json().catch(() => ({}));
+    const actor = await resolveActor(base44, body);
+    if (!actor) return Response.json({ error: 'Not authorized' }, { status: 403 });
+    if (actor.kind !== 'admin') {
+      return Response.json({ error: 'Only Admins can import corrected texts.' }, { status: 403 });
+    }
+
+    const walkId = String(body?.walk_id || '');
+    if (!walkId) return Response.json({ error: 'walk_id is required' }, { status: 400 });
+    const walk = await base44.asServiceRole.entities.Walk.get(walkId);
+    if (!walk) return Response.json({ error: 'Tour not found.' }, { status: 404 });
+
+    const action = String(body?.action || 'import');
+
+    // ---- status: what the toolbar needs to draw itself ------------------------------
+    if (action === 'status') {
+      const last = await latestImport(base44, walkId);
+      return Response.json({
+        ok: true,
+        has_import: !!last,
+        last_import_at: last?.imported_at || null,
+        last_import_language: last?.language || null,
+        last_import_source: last?.source_filename || null,
+        can_undo: !!last,
+      });
+    }
+
+    // ---- ensure_uids: every waypoint gets its permanent identity before export -------
+    if (action === 'ensure_uids') {
+      const waypoints = Array.isArray(walk.waypoints) ? walk.waypoints : [];
+      let missing = 0;
+      const next = waypoints.map((wp: any) => {
+        if (wp?.waypoint_uid) return wp;
+        missing += 1;
+        return { ...wp, waypoint_uid: newWaypointUid() };
+      });
+      if (missing === 0) return Response.json({ ok: true, assigned: 0, waypoints });
+      const saved = await base44.asServiceRole.entities.Walk.update(walk.id, { waypoints: next });
+      return Response.json({ ok: true, assigned: missing, waypoints: saved?.waypoints || next });
+    }
+
+    // ---- undo: put the previous texts back ------------------------------------------
+    if (action === 'undo') {
+      const last = await latestImport(base44, walkId);
+      if (!last) return Response.json({ error: 'There is no import to undo on this tour.' }, { status: 409 });
+      const snapshot = Array.isArray(last.previous_waypoints) ? last.previous_waypoints : [];
+      const byUid = new Map(snapshot.map((s: any) => [s.waypoint_uid, s]));
+      const waypoints = (Array.isArray(walk.waypoints) ? walk.waypoints : []).map((wp: any) => {
+        const before = byUid.get(wp?.waypoint_uid);
+        if (!before) return wp;
+        let restored: any = applyWaypointTitle(walk, wp, before.title ?? waypointTitleOf(walk, wp));
+        restored = {
+          ...restored,
+          description: before.description ?? restored.description,
+          image_captions: Array.isArray(before.captions) ? before.captions : restored.image_captions,
+        };
+        return restored;
+      });
+      await base44.asServiceRole.entities.Walk.update(walk.id, { waypoints });
+      await base44.asServiceRole.entities.TourTextImport.update(last.id, {
+        undone: true,
+        undone_at: new Date().toISOString(),
+      });
+      return Response.json({ ok: true, undone_import_at: last.imported_at });
+    }
+
+    // ---- import: validate everything, then write once --------------------------------
+    const tourId = String(body?.tour_id || '');
+    const language = String(body?.language || '').toUpperCase();
+    const incoming = Array.isArray(body?.waypoints) ? body.waypoints : [];
+    const expectedLanguage = tourTextLanguageCode(walk);
+
+    if (tourId !== walk.id) {
+      return Response.json({ error: `This file belongs to a different tour ([TOUR ID: ${tourId}]), not the one you opened. Nothing was changed.` }, { status: 409 });
+    }
+    if (language !== expectedLanguage) {
+      return Response.json({ error: `This file is marked [LANGUAGE: ${language}], but this tour's language is ${expectedLanguage}. Nothing was changed.` }, { status: 409 });
+    }
+
+    const waypoints = Array.isArray(walk.waypoints) ? walk.waypoints : [];
+    const byUid = new Map(waypoints.filter((wp: any) => wp?.waypoint_uid).map((wp: any) => [wp.waypoint_uid, wp]));
+    if (waypoints.length > 0 && byUid.size === 0) {
+      return Response.json({ error: 'This tour\'s stops have no permanent IDs yet. Export it once, then edit that file.' }, { status: 409 });
+    }
+
+    const problems: string[] = [];
+    const importedByUid = new Map<string, any>();
+    for (const item of incoming) {
+      const uid = String(item?.id || '');
+      const wp = byUid.get(uid);
+      if (!wp) {
+        problems.push(`Waypoint ${uid} in the file does not exist in this tour.`);
+        continue;
+      }
+      const label = wp.segment_id || uid;
+      if (importedByUid.has(uid)) {
+        problems.push(`Waypoint ${label} appears more than once in the file.`);
+        continue;
+      }
+      importedByUid.set(uid, item);
+      const expectedCaptions = waypointImageCount(wp);
+      const captions = Array.isArray(item?.captions) ? item.captions : [];
+      if (captions.length !== expectedCaptions) {
+        problems.push(`Waypoint ${label}: the file has ${captions.length} caption line(s), but this stop has ${expectedCaptions} image(s).`);
+      }
+      if (!String(item?.title || '').trim()) problems.push(`Waypoint ${label}: the title is empty.`);
+      if (!String(item?.description || '').trim()) problems.push(`Waypoint ${label}: the description is empty.`);
+    }
+    for (const wp of waypoints) {
+      if (!wp?.waypoint_uid) continue;
+      if (!importedByUid.has(wp.waypoint_uid)) {
+        problems.push(`Waypoint ${wp.segment_id || wp.waypoint_uid} is missing from the file.`);
+      }
+    }
+    if (problems.length > 0) {
+      return Response.json({ error: 'This file cannot be imported. Nothing was changed.', problems }, { status: 409 });
+    }
+
+    // Build the replacement from the STORED waypoints, so everything the import doesn't
+    // own (coordinates, audio, order, images…) is carried through exactly as it is now.
+    let titlesChanged = 0;
+    let descriptionsChanged = 0;
+    let captionsChanged = 0;
+    const previous: any[] = [];
+    const next = waypoints.map((wp: any) => {
+      const item = importedByUid.get(wp.waypoint_uid);
+      if (!item) return wp;
+      const oldTitle = waypointTitleOf(walk, wp);
+      const oldDescription = String(wp.description || '');
+      const oldCaptions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
+      const newTitle = String(item.title).trim();
+      const newDescription = String(item.description);
+      const newCaptions = (item.captions || []).map((c: any) => String(c ?? '').trim());
+
+      if (newTitle !== oldTitle) titlesChanged += 1;
+      if (newDescription !== oldDescription) descriptionsChanged += 1;
+      newCaptions.forEach((caption: string, i: number) => {
+        if ((oldCaptions[i] || '') !== caption) captionsChanged += 1;
+      });
+
+      if (newTitle === oldTitle && newDescription === oldDescription
+        && newCaptions.every((c: string, i: number) => (oldCaptions[i] || '') === c)) {
+        return wp; // untouched — keep the stored waypoint exactly as it is
+      }
+
+      previous.push({
+        waypoint_uid: wp.waypoint_uid,
+        segment_id: wp.segment_id || '',
+        title: oldTitle,
+        description: oldDescription,
+        captions: oldCaptions,
+      });
+
+      const retitled = applyWaypointTitle(walk, wp, newTitle);
+      return { ...retitled, description: newDescription, image_captions: newCaptions };
+    });
+
+    if (previous.length === 0) {
+      return Response.json({ ok: true, titles: 0, descriptions: 0, captions: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
+    }
+
+    // One write, all of it or none of it.
+    await base44.asServiceRole.entities.Walk.update(walk.id, { waypoints: next });
+
+    await base44.asServiceRole.entities.TourTextImport.create({
+      walk_id: walk.id,
+      walk_code: walk.code || '',
+      language,
+      imported_by_email: actor.email || '',
+      imported_at: new Date().toISOString(),
+      source_filename: String(body?.source_filename || '').slice(0, 200),
+      titles_changed: titlesChanged,
+      descriptions_changed: descriptionsChanged,
+      captions_changed: captionsChanged,
+      previous_waypoints: previous,
+      undone: false,
+    });
+
+    return Response.json({
+      ok: true,
+      titles: titlesChanged,
+      descriptions: descriptionsChanged,
+      captions: captionsChanged,
+    });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}
+
+async function latestImport(base44: any, walkId: string) {
+  // Plain filter, sorted here rather than by a query option — the options form of a
+  // service-role filter is the one thing this runtime rejected (400) while the rest of
+  // the import worked, so the query stays as simple as possible.
+  const rows = await base44.asServiceRole.entities.TourTextImport.filter({ walk_id: walkId });
+  const list = (Array.isArray(rows) ? rows : (rows?.items || []))
+    .filter((row: any) => row?.undone !== true)
+    .sort((a: any, b: any) => String(b?.imported_at || '').localeCompare(String(a?.imported_at || '')));
+  return list[0] || null;
+}

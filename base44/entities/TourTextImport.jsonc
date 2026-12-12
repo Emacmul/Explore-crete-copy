@@ -1,0 +1,115 @@
+{
+  "name": "TourTextImport",
+  "type": "object",
+  "properties": {
+    "walk_id": {
+      "type": "string",
+      "description": "The tour record this import was made into (English master or a translation clone). One row per successful import, newest last, so 'Undo last import' always knows exactly which texts to put back."
+    },
+    "walk_code": {
+      "type": "string",
+      "description": "Snapshot of the tour's code at import time, for the admin's own reference in the history list."
+    },
+    "language": {
+      "type": "string",
+      "description": "The language of the imported file, as written in its [LANGUAGE: xx] line (e.g. 'EN', 'DE'). Stored so a later reader can see which language's texts this snapshot holds."
+    },
+    "imported_by_email": {
+      "type": "string",
+      "description": "Email of the Admin who ran the import."
+    },
+    "imported_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the import was saved."
+    },
+    "source_filename": {
+      "type": "string",
+      "description": "Name of the uploaded .docx, kept for the admin's reference."
+    },
+    "titles_changed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many waypoint titles the import replaced."
+    },
+    "descriptions_changed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many waypoint descriptions the import replaced."
+    },
+    "captions_changed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many individual photo captions the import replaced (counted per caption line, not per waypoint)."
+    },
+    "previous_waypoints": {
+      "type": "array",
+      "description": "The texts exactly as they were BEFORE this import, one entry per waypoint that the import touched \u2014 the undo record. Matched back by waypoint_uid on undo, so a waypoint added or removed after the import can never be restored onto the wrong stop.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "waypoint_uid": {
+            "type": "string",
+            "description": "Permanent waypoint identity this snapshot belongs to."
+          },
+          "segment_id": {
+            "type": "string",
+            "description": "The waypoint's code at the time, shown in the undo confirmation."
+          },
+          "title": {
+            "type": "string",
+            "description": "The waypoint's title before the import."
+          },
+          "description": {
+            "type": "string",
+            "description": "The waypoint's description before the import."
+          },
+          "captions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The waypoint's photo captions before the import, aligned by index to its images."
+          }
+        }
+      }
+    },
+    "undone": {
+      "type": "boolean",
+      "default": false,
+      "description": "True once this import has been undone. Kept rather than deleted, so the history stays readable and the same import can never be undone twice."
+    },
+    "undone_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this import was undone."
+    }
+  },
+  "required": [
+    "walk_id",
+    "imported_at",
+    "previous_waypoints"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
