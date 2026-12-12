@@ -54,6 +54,21 @@ export function waypointKey(wp: any, index: number) {
   return String(wp.segment_id || `${wp.name || ''}#${index}`);
 }
 
+// Per-waypoint identity for IMAGE propagation only (2026-12-12). waypointKey above is a
+// SEGMENT key, not a waypoint key: every stop inside one segment carries the same
+// segment_id (API1a, API1b, API1c, API1d are all "API1"), so keying the master's photos by
+// it collapsed a whole segment onto its LAST waypoint and pushed that single stop's photos
+// onto every stop in the segment — the German API clone showed the same one or two photos
+// at every stop of a segment instead of each stop's own. Coordinates are copied unchanged
+// into a clone and never edited by a narrator's clone editor, so they identify the same
+// physical stop on both sides no matter the order.
+function waypointPhotoKey(wp: any) {
+  const lat = Number(wp?.lat);
+  const lng = Number(wp?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return `${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
 // The master-managed image-bearing state of one waypoint — the comparison key for "same
 // photos". Captions are deliberately EXCLUDED: a clone whose captions differ from the
 // master's (because the narrator translated them) must not count as "different" here,
@@ -80,12 +95,15 @@ export async function propagateWaypointImages(base44: any, master: any) {
   // Master waypoint -> images, keyed the same way the live-tour gate in
   // saveWalkForBackend keys waypoints (segment_id, name#index fallback). Only
   // waypoints that actually carry images make it into this map.
+  const masterWaypoints: any[] = Array.isArray(master.waypoints) ? master.waypoints : [];
   const masterImages = new Map<string, any>();
-  (Array.isArray(master.waypoints) ? master.waypoints : []).forEach((wp: any, i: number) => {
+  masterWaypoints.forEach((wp: any) => {
     if (!wp) return;
     const hasImages = (Array.isArray(wp.image_urls) && wp.image_urls.length > 0) || (typeof wp.image_url === 'string' && wp.image_url);
     if (!hasImages) return;
-    masterImages.set(waypointKey(wp, i), wp);
+    const key = waypointPhotoKey(wp);
+    if (!key) return;
+    masterImages.set(key, wp);
   });
   if (masterImages.size === 0) return 0;
 
@@ -94,7 +112,13 @@ export async function propagateWaypointImages(base44: any, master: any) {
     const cloneWaypoints = Array.isArray(clone.waypoints) ? clone.waypoints : [];
     let changed = false;
     const next = cloneWaypoints.map((wp: any, i: number) => {
-      const masterWp = masterImages.get(waypointKey(wp, i));
+      // Same physical stop, found by its coordinates; a legacy waypoint with no
+      // coordinates falls back to its position, since a clone's array is a wholesale
+      // copy of the master's in the same order.
+      const photoKey = waypointPhotoKey(wp);
+      const masterWp = masterImages.get(
+        photoKey || waypointPhotoKey(masterWaypoints[i]) || ''
+      );
       if (!masterWp) return wp;
       const desiredLen = (Array.isArray(masterWp.image_urls) && masterWp.image_urls.length > 0)
         ? masterWp.image_urls.length
