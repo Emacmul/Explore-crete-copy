@@ -268,53 +268,50 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // into Groq's per-minute limit — which is why driving-tour stops were skipped here
       // entirely and left in English. The batch covers BOTH tour types, so "Clone and
       // translate" leaves nothing in English.
-      report('Translating the stops…');
-      try {
+      //
+      // The three batches below (stops, photo captions, narration scripts) don't depend on
+      // each other, so they run AT THE SAME TIME rather than one after another — a DriveAbout
+      // with 120 stops would otherwise sit through three long queues in a row (Enda,
+      // 2026-12-12). Each one only COLLECTS its translated texts here; they are all written
+      // onto the clone's waypoints in a single pass further down, so they can never overwrite
+      // each other. The status line names every batch that is still running.
+      const collectStops = async () => {
+        progressState.stops = 'Translating the stops';
+        paintProgress();
         // The backend translates a bounded slice per call (a free Groq account allows only
         // 8,000 tokens a minute, and a DriveAbout can carry 100+ stops), so this walks
         // forward until every stop is done.
-        const translatedStops = [];
-        let fromIndex = 0;
-        let total = null;
-        let guard = 0;
-        while (total === null || fromIndex < total) {
-          const stopRes = await invokeTranslationWithRetry({
-            field: 'waypoint_texts',
-            walkId: current.id,
-            target_language: lang,
-            apiKey: myApiKeys?.groq_api_key,
-            apiKey2: myApiKeys?.groq_api_key_2,
-            fromIndex,
-          });
-          const batch = stopRes?.data?.translated_waypoints;
-          if (!Array.isArray(batch) || batch.length === 0) break;
-          total = Number(stopRes?.data?.total ?? 0);
-          translatedStops.push(...batch);
-          fromIndex = Number(stopRes?.data?.next_index ?? fromIndex + batch.length);
-          report(`Translating the stops — ${translatedStops.length} of ${total || '…'} done…`);
-          guard += 1;
-          if (guard > 40) break;
-        }
-        if (translatedStops.length > 0) {
-          const nextWaypoints = (current.waypoints || []).map(wp => ({ ...wp }));
-          const isDriving = current.route_type === 'driving_audio_tour';
-          for (const stop of translatedStops) {
-            const wp = nextWaypoints[stop.index];
-            if (!wp) continue;
-            if (stop.title) {
-              // Write the title back to the field this tour type actually displays as the
-              // stop's title (segment_title for a DriveAbout/WalkAbout, name otherwise).
-              if (isDriving && String(wp.segment_title || '')) wp.segment_title = stop.title;
-              else wp.name = stop.title;
-            }
-            if (stop.description) wp.description = stop.description;
+        try {
+          const translatedStops = [];
+          let fromIndex = 0;
+          let total = null;
+          let guard = 0;
+          while (total === null || fromIndex < total) {
+            const stopRes = await invokeTranslationWithRetry({
+              field: 'waypoint_texts',
+              walkId: current.id,
+              target_language: lang,
+              apiKey: myApiKeys?.groq_api_key,
+              apiKey2: myApiKeys?.groq_api_key_2,
+              fromIndex,
+            });
+            const batch = stopRes?.data?.translated_waypoints;
+            if (!Array.isArray(batch) || batch.length === 0) break;
+            total = Number(stopRes?.data?.total ?? 0);
+            translatedStops.push(...batch);
+            fromIndex = Number(stopRes?.data?.next_index ?? fromIndex + batch.length);
+            progressState.stops = `Stops ${translatedStops.length} of ${total || '…'}`;
+            paintProgress();
+            guard += 1;
+            if (guard > 60) break;
           }
-          patch.waypoints = nextWaypoints;
+          return translatedStops;
+        } catch (err) {
+          console.error('Stop translation failed (clone unaffected):', err);
+          errors.push(`the stops: ${err?.message || err}`);
+          return [];
         }
-      } catch (err) {
-        console.error('Stop translation failed (clone unaffected):', err);
-        errors.push(`the stops: ${err?.message || err}`);
-      }
+      };
 
       // Photo captions (Enda, 2026-12-12, section 2.3): the reference photos are shared
       // master content, but their captions are text and must be translated with
@@ -323,34 +320,27 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // back on the clone's own caption at the same position. Best-effort like every
       // other field here: on failure the English captions stay and the narrator can
       // correct them by hand.
-      report('Translating the photo captions…');
-      try {
-        const captionRes = await invokeTranslationWithRetry({
-          field: 'image_captions',
-          walkId: current.id,
-          target_language: lang,
-          apiKey: myApiKeys?.groq_api_key,
-          apiKey2: myApiKeys?.groq_api_key_2,
-        });
-        const translatedCaptions = captionRes?.data?.translated_captions;
-        if (Array.isArray(translatedCaptions) && translatedCaptions.length > 0) {
-          const baseWaypoints = patch.waypoints || current.waypoints || [];
-          let nextCaption = 0;
-          patch.waypoints = baseWaypoints.map((wp) => {
-            const captions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
-            if (!captions.some((c) => String(c || '').trim())) return wp;
-            return {
-              ...wp,
-              image_captions: captions.map((c) => (
-                String(c || '').trim() ? (translatedCaptions[nextCaption++] ?? c) : c
-              )),
-            };
+      const collectCaptions = async () => {
+        progressState.captions = 'Translating the photo captions';
+        paintProgress();
+        try {
+          const captionRes = await invokeTranslationWithRetry({
+            field: 'image_captions',
+            walkId: current.id,
+            target_language: lang,
+            apiKey: myApiKeys?.groq_api_key,
+            apiKey2: myApiKeys?.groq_api_key_2,
           });
+          const translatedCaptions = captionRes?.data?.translated_captions;
+          progressState.captions = 'Photo captions done';
+          paintProgress();
+          return Array.isArray(translatedCaptions) ? translatedCaptions : [];
+        } catch (err) {
+          console.error('Caption translation failed (clone unaffected):', err);
+          errors.push(`the photo captions: ${err?.message || err}`);
+          return [];
         }
-      } catch (err) {
-        console.error('Caption translation failed (clone unaffected):', err);
-        errors.push(`the photo captions: ${err?.message || err}`);
-      }
+      };
 
       // Narration scripts (Enda, 2026-12-12): the narration IS the text the audio is made
       // from, so a clone must arrive with it translated too — never left in the master's
@@ -358,42 +348,87 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // longer than a title and description together), so this walks forward until every
       // stop with a script is done. Best-effort like everything else here: on failure the
       // master's script stays, and the Admin can still correct it through the text export.
-      report('Translating the narration scripts…');
-      try {
-        const translatedNarrations = [];
-        let fromIndex = 0;
-        let total = null;
-        let guard = 0;
-        while (total === null || fromIndex < total) {
-          const narrationRes = await invokeTranslationWithRetry({
-            field: 'waypoint_narrations',
-            walkId: current.id,
-            target_language: lang,
-            apiKey: myApiKeys?.groq_api_key,
-            apiKey2: myApiKeys?.groq_api_key_2,
-            fromIndex,
-          });
-          const batch = narrationRes?.data?.translated_narrations;
-          if (!Array.isArray(batch) || batch.length === 0) break;
-          total = Number(narrationRes?.data?.total ?? 0);
-          translatedNarrations.push(...batch);
-          fromIndex = Number(narrationRes?.data?.next_index ?? fromIndex + batch.length);
-          report(`Translating the narration scripts — ${translatedNarrations.length} of ${total || '…'} done…`);
-          guard += 1;
-          if (guard > 60) break;
-        }
-        if (translatedNarrations.length > 0) {
-          const baseWaypoints = patch.waypoints || current.waypoints || [];
-          const nextWaypoints = baseWaypoints.map(wp => ({ ...wp }));
-          for (const narration of translatedNarrations) {
-            const wp = nextWaypoints[narration.index];
-            if (wp && String(narration.text || '').trim()) wp.narration_script = narration.text;
+      const collectNarrations = async () => {
+        progressState.narration = 'Translating the narration scripts';
+        paintProgress();
+        try {
+          const translatedNarrations = [];
+          let fromIndex = 0;
+          let total = null;
+          let guard = 0;
+          while (total === null || fromIndex < total) {
+            const narrationRes = await invokeTranslationWithRetry({
+              field: 'waypoint_narrations',
+              walkId: current.id,
+              target_language: lang,
+              apiKey: myApiKeys?.groq_api_key,
+              apiKey2: myApiKeys?.groq_api_key_2,
+              fromIndex,
+            });
+            const batch = narrationRes?.data?.translated_narrations;
+            if (!Array.isArray(batch) || batch.length === 0) break;
+            total = Number(narrationRes?.data?.total ?? 0);
+            translatedNarrations.push(...batch);
+            fromIndex = Number(narrationRes?.data?.next_index ?? fromIndex + batch.length);
+            progressState.narration = `Narration ${translatedNarrations.length} of ${total || '…'}`;
+            paintProgress();
+            guard += 1;
+            if (guard > 80) break;
           }
-          patch.waypoints = nextWaypoints;
+          return translatedNarrations;
+        } catch (err) {
+          console.error('Narration translation failed (clone unaffected):', err);
+          errors.push(`the narration scripts: ${err?.message || err}`);
+          return [];
         }
-      } catch (err) {
-        console.error('Narration translation failed (clone unaffected):', err);
-        errors.push(`the narration scripts: ${err?.message || err}`);
+      };
+
+      const progressState = { stops: '', captions: '', narration: '' };
+      const paintProgress = () => {
+        const parts = [progressState.stops, progressState.captions, progressState.narration].filter(Boolean);
+        report(parts.length ? `${parts.join(' · ')}…` : 'Translating the stops, photos and narration…');
+      };
+
+      const [stopsOutcome, captionsOutcome, narrationsOutcome] = await Promise.allSettled([
+        collectStops(),
+        collectCaptions(),
+        collectNarrations(),
+      ]);
+      const translatedStops = stopsOutcome.status === 'fulfilled' ? stopsOutcome.value : [];
+      const translatedCaptions = captionsOutcome.status === 'fulfilled' ? captionsOutcome.value : [];
+      const translatedNarrations = narrationsOutcome.status === 'fulfilled' ? narrationsOutcome.value : [];
+
+      // ONE pass over the clone's waypoints for all three batches together, so the stops,
+      // the captions and the narration can never overwrite each other's work.
+      if (translatedStops.length || translatedCaptions.length || translatedNarrations.length) {
+        const nextWaypoints = (current.waypoints || []).map(wp => ({ ...wp }));
+        const isDriving = current.route_type === 'driving_audio_tour';
+        for (const stop of translatedStops) {
+          const wp = nextWaypoints[stop.index];
+          if (!wp) continue;
+          if (stop.title) {
+            // Write the title back to the field this tour type actually displays as the
+            // stop's title (segment_title for a DriveAbout/WalkAbout, name otherwise).
+            if (isDriving && String(wp.segment_title || '')) wp.segment_title = stop.title;
+            else wp.name = stop.title;
+          }
+          if (stop.description) wp.description = stop.description;
+        }
+        if (translatedCaptions.length) {
+          let nextCaption = 0;
+          for (const wp of nextWaypoints) {
+            const captions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
+            if (!captions.some((c) => String(c || '').trim())) continue;
+            wp.image_captions = captions.map((c) => (
+              String(c || '').trim() ? (translatedCaptions[nextCaption++] ?? c) : c
+            ));
+          }
+        }
+        for (const narration of translatedNarrations) {
+          const wp = nextWaypoints[narration.index];
+          if (wp && String(narration.text || '').trim()) wp.narration_script = narration.text;
+        }
+        patch.waypoints = nextWaypoints;
       }
 
       // Save everything in ONE call — one network round trip, one setWalks update, no flicker.

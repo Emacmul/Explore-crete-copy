@@ -284,13 +284,13 @@ ${JSON.stringify(captions)}`,
         return slice.map((s, i) => ({ t: titles[i], d: descriptions[i] }));
       };
 
-      while (cursor < stops.length && charsThisCall < 6000) {
+      while (cursor < stops.length && charsThisCall < 9000) {
         const group: any[] = [];
         let groupChars = 0;
         while (cursor + group.length < stops.length) {
           const nextStop = stops[cursor + group.length];
           const size = nextStop.title.length + nextStop.description.length + 40;
-          if (group.length > 0 && groupChars + size > 2000) break;
+          if (group.length > 0 && groupChars + size > 3000) break;
           group.push(nextStop);
           groupChars += size;
         }
@@ -402,12 +402,16 @@ ${JSON.stringify(payload)}`,
       // English words inside otherwise-German sentences in testing (2026-12-12). Inline
       // foreign-script names are covered by the prompt rules instead.
 
-      while (narrationCursor < scripts.length && narrationCharsThisCall < 3000) {
+      // Twice the text per call as before (Enda, 2026-12-12): a 120-stop DriveAbout was
+      // paying for twice as many round trips as it needed to. Still comfortably inside the
+      // model's output budget — an over-long answer simply comes back in the wrong shape,
+      // which the existing retry-then-Google-fallback handles.
+      while (narrationCursor < scripts.length && narrationCharsThisCall < 6000) {
         let group: any[] = [];
         let groupChars = 0;
         while (narrationCursor + group.length < scripts.length) {
           const nextScript = scripts[narrationCursor + group.length];
-          if (group.length > 0 && groupChars + nextScript.text.length > 3000) break;
+          if (group.length > 0 && groupChars + nextScript.text.length > 6000) break;
           group.push(nextScript);
           groupChars += nextScript.text.length;
         }
