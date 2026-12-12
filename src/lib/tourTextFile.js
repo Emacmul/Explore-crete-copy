@@ -306,12 +306,15 @@ export function buildTourTextChanges(walk, imported) {
       if (before !== caption) captionChanges.push({ index, before, after: caption });
     });
     const narrationChanged = block.narration != null && !sameTourText(block.narration, oldNarration);
-    if (oldTitle === block.title && oldDescription === block.description
+    // A stored title can carry a trailing space; the file never does. Comparing them trimmed
+    // keeps a plain round trip a true no-op instead of reporting a change that isn't one.
+    const titleSame = oldTitle.trim() === block.title.trim();
+    if (titleSame && oldDescription === block.description
       && !narrationChanged && captionChanges.length === 0) continue;
     changes.push({
       uid: block.id,
       code: wp.segment_id || '',
-      title: oldTitle !== block.title ? { before: oldTitle, after: block.title } : null,
+      title: titleSame ? null : { before: oldTitle, after: block.title },
       description: oldDescription !== block.description ? { before: oldDescription, after: block.description } : null,
       narration: narrationChanged ? { before: oldNarration, after: block.narration } : null,
       captions: captionChanges,

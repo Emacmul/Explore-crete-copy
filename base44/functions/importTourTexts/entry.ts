@@ -179,6 +179,9 @@ export default async function(req) {
       const item = importedByUid.get(wp.waypoint_uid);
       if (!item) return wp;
       const oldTitle = waypointTitleOf(walk, wp);
+      // A stored title can carry a trailing space that the file never has — compare them
+      // trimmed so a plain round trip changes nothing.
+      const oldTitleTrimmed = String(oldTitle || '').trim();
       const oldDescription = String(wp.description || '');
       const oldNarration = String(wp.narration_script || '');
       const oldCaptions = Array.isArray(wp.image_captions) ? wp.image_captions : [];
@@ -194,14 +197,14 @@ export default async function(req) {
       const newNarration = narrationSame ? oldNarration : String(item.narration);
       const newCaptions = (item.captions || []).map((c: any) => String(c ?? '').trim());
 
-      if (newTitle !== oldTitle) titlesChanged += 1;
+      if (newTitle !== oldTitleTrimmed) titlesChanged += 1;
       if (newDescription !== oldDescription) descriptionsChanged += 1;
       if (hasNarration && newNarration !== oldNarration) narrationsChanged += 1;
       newCaptions.forEach((caption: string, i: number) => {
         if ((oldCaptions[i] || '') !== caption) captionsChanged += 1;
       });
 
-      if (newTitle === oldTitle && newDescription === oldDescription
+      if (newTitle === oldTitleTrimmed && newDescription === oldDescription
         && newNarration === oldNarration
         && newCaptions.every((c: string, i: number) => (oldCaptions[i] || '') === c)) {
         return wp; // untouched — keep the stored waypoint exactly as it is
