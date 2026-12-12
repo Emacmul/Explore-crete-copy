@@ -47,6 +47,29 @@
       "default": 0,
       "description": "How many individual photo captions the import replaced (counted per caption line, not per waypoint)."
     },
+    "tour_fields_changed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many of the tour's own three texts (name, description, safety notes) the import replaced. Zero for a file exported before those sections existed at the top of the file."
+    },
+    "previous_tour_texts": {
+      "type": "object",
+      "description": "The tour's own texts exactly as they were BEFORE this import, one key per field the import actually replaced (name / description / safety_notes). Only the fields present here are put back by 'Undo last import'; anything absent is left as it is. Rows written before the tour details were part of the file have no value here.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The tour's name before the import."
+        },
+        "description": {
+          "type": "string",
+          "description": "The tour's description before the import."
+        },
+        "safety_notes": {
+          "type": "string",
+          "description": "The tour's safety notes before the import."
+        }
+      }
+    },
     "previous_waypoints": {
       "type": "array",
       "description": "The texts exactly as they were BEFORE this import, one entry per waypoint that the import touched \u2014 the undo record. Matched back by waypoint_uid on undo, so a waypoint added or removed after the import can never be restored onto the wrong stop.",

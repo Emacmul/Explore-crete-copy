@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Button } from '@/components/ui/button';
 import { Loader2, FileUp, AlertTriangle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { extractDocxParagraphLines } from '@/lib/fileTextExtractor';
-import { parseTourTextLines, validateTourText, buildTourTextChanges } from '@/lib/tourTextFile';
+import { parseTourTextLines, validateTourText, buildTourTextChanges, buildTourFieldChanges } from '@/lib/tourTextFile';
 import { callImportTourTexts } from '@/lib/tourTextApi';
 
 // Import corrected texts — the review step Enda asked for (2026-12-12): the file is
@@ -20,6 +20,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
   const [errors, setErrors] = useState([]);
   const [problems, setProblems] = useState([]);
   const [changes, setChanges] = useState([]);
+  const [tourChanges, setTourChanges] = useState([]);
   const [parsed, setParsed] = useState(null);
   const [fileName, setFileName] = useState('');
   const [result, setResult] = useState(null);
@@ -29,6 +30,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
     setErrors([]);
     setProblems([]);
     setChanges([]);
+    setTourChanges([]);
     setParsed(null);
     setFileName('');
     setResult(null);
@@ -50,13 +52,14 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
     try {
       const lines = await extractDocxParagraphLines(file);
       const parsedFile = parseTourTextLines(lines);
-      const { errors: found, waypoints } = validateTourText(walk, parsedFile);
+      const { errors: found, waypoints, tour } = validateTourText(walk, parsedFile);
       if (found.length > 0) {
         setErrors(found);
         setStage('pick');
       } else {
-        setParsed({ tourId: parsedFile.tourId, language: parsedFile.language, waypoints });
+        setParsed({ tourId: parsedFile.tourId, language: parsedFile.language, waypoints, tour });
         setChanges(buildTourTextChanges(walk, waypoints));
+        setTourChanges(buildTourFieldChanges(walk, tour));
         setStage('preview');
       }
     } catch (err) {
@@ -77,6 +80,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
         tour_id: parsed.tourId,
         language: parsed.language,
         waypoints: parsed.waypoints,
+        tour_texts: parsed.tour,
         source_filename: fileName,
       });
       setResult(data);
@@ -93,6 +97,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
   const descriptionCount = changes.filter((c) => c.description).length;
   const narrationCount = changes.filter((c) => c.narration).length;
   const captionCount = changes.reduce((sum, c) => sum + c.captions.length, 0);
+  const tourFieldCount = tourChanges.length;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
@@ -112,6 +117,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
             </p>
             <ul className="text-xs text-slate-400 space-y-1 list-disc pl-5">
               <li>The tour ID and the language in the file must both match this tour.</li>
+              <li>The tour's own name, description and safety notes sit at the top of the file, above the first stop.</li>
               <li>Every stop is matched by its own waypoint ID — never by its position or its code.</li>
               <li>Every stop must be in the file, with exactly one caption line per photo.</li>
               <li>No title and no description may be empty.</li>
@@ -160,18 +166,35 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
               <span className="rounded-full bg-purple-900/40 border border-purple-700/40 px-3 py-1 text-purple-200">
                 {captionCount} caption{captionCount === 1 ? '' : 's'}
               </span>
+              {tourFieldCount > 0 && (
+                <span className="rounded-full bg-purple-900/40 border border-purple-700/40 px-3 py-1 text-purple-200">
+                  {tourFieldCount} tour detail{tourFieldCount === 1 ? '' : 's'}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-400">
               {fileName} — only the items below will be replaced. Codes, GPS positions, the
               order of the stops, images, audio, prices and every other setting stay exactly as they are.
             </p>
 
-            {changes.length === 0 ? (
+            {changes.length === 0 && tourChanges.length === 0 ? (
               <p className="rounded-lg border border-slate-700 bg-slate-900/40 p-3 text-sm text-slate-300">
                 This file is identical to the tour — there is nothing to import.
               </p>
             ) : (
               <div className="space-y-3 max-h-[45vh] overflow-y-auto pr-1">
+                {tourChanges.length > 0 && (
+                  <div className="rounded-lg border border-purple-700/50 bg-purple-900/20 p-3">
+                    <p className="text-sm font-semibold text-white">Tour details</p>
+                    {tourChanges.map((change) => (
+                      <div key={change.field} className="mt-2">
+                        <p className="text-[11px] uppercase tracking-wide text-slate-500">{change.label}</p>
+                        <p className="text-xs text-red-300 line-through whitespace-pre-wrap max-h-24 overflow-y-auto">{change.before || '(empty)'}</p>
+                        <p className="text-xs text-emerald-300 whitespace-pre-wrap max-h-40 overflow-y-auto">{change.after}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {changes.map((change) => (
                   <div key={change.uid} className="rounded-lg border border-slate-700 bg-slate-900/40 p-3">
                     <p className="text-sm font-semibold text-white">{change.code || change.uid}</p>
@@ -235,7 +258,8 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
             </p>
             <p className="text-sm text-slate-200">
               Import complete – {result?.titles || 0} titles, {result?.descriptions || 0} descriptions
-              {result?.narrations || 0} narrations and {result?.captions || 0} captions updated.
+              {result?.narrations || 0} narrations and {result?.captions || 0} captions updated
+              {result?.tour_fields ? `, plus ${result.tour_fields} tour detail${result.tour_fields === 1 ? '' : 's'}` : ''}.
             </p>
             <p className="text-xs text-slate-400">
               If anything looks wrong, "Undo last import" on the tour puts the previous texts back in one click.
@@ -254,7 +278,7 @@ export default function TourTextImportDialog({ open, walk, onClose, onImported }
               </Button>
               <Button
                 onClick={confirm}
-                disabled={busy || changes.length === 0}
+                disabled={busy || (changes.length === 0 && tourChanges.length === 0)}
                 className="bg-emerald-600 hover:bg-emerald-700 gap-2"
               >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}

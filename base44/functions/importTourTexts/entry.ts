@@ -111,7 +111,13 @@ export default async function(req) {
         };
         return restored;
       });
-      await base44.asServiceRole.entities.Walk.update(walk.id, { waypoints });
+      await base44.asServiceRole.entities.Walk.update(walk.id, {
+        waypoints,
+        // The tour's own texts go back too, when this import replaced any of them. Rows
+        // written before the tour details were part of the file have none, and then the
+        // stored name/description/safety notes are left exactly as they are.
+        ...(last.previous_tour_texts && typeof last.previous_tour_texts === 'object' ? last.previous_tour_texts : {}),
+      });
       await base44.asServiceRole.entities.TourTextImport.update(last.id, {
         undone: true,
         undone_at: new Date().toISOString(),
@@ -123,6 +129,9 @@ export default async function(req) {
     const tourId = String(body?.tour_id || '');
     const language = String(body?.language || '').toUpperCase();
     const incoming = Array.isArray(body?.waypoints) ? body.waypoints : [];
+    // The tour's own texts (name, description, safety notes), when the file carries them.
+    // A field the file doesn't have is null and is then left exactly as it is stored.
+    const incomingTour = (body?.tour_texts && typeof body.tour_texts === 'object') ? body.tour_texts : {};
     const expectedLanguage = tourTextLanguageCode(walk);
 
     if (tourId !== walk.id) {
@@ -139,6 +148,30 @@ export default async function(req) {
     }
 
     const problems: string[] = [];
+    // Tour-level texts: the name may never be emptied, and a description or safety notice
+    // that had text may never be silently blanked — the same rule a stop's own texts follow.
+    const tourPatch: any = {};
+    const previousTour: any = {};
+    for (const field of ['name', 'description', 'safety_notes']) {
+      const value = incomingTour[field];
+      if (value == null) continue;
+      const text = String(value);
+      if (field === 'name') {
+        if (!text.trim()) problems.push('The tour name is empty.');
+        if (!sameTourText(text.trim(), walk.name || '')) {
+          tourPatch.name = text.trim();
+          previousTour.name = walk.name || '';
+        }
+      } else {
+        if (!text.trim() && String(walk[field] || '').trim()) {
+          problems.push(field === 'description' ? 'The tour description has been emptied.' : 'The safety notes have been emptied.');
+        }
+        if (!sameTourText(text, walk[field] || '')) {
+          tourPatch[field] = text;
+          previousTour[field] = walk[field] || '';
+        }
+      }
+    }
     const importedByUid = new Map<string, any>();
     for (const item of incoming) {
       const uid = String(item?.id || '');
@@ -236,12 +269,13 @@ export default async function(req) {
       return { ...retitled, description: newDescription, narration_script: newNarration, image_captions: newCaptions };
     });
 
-    if (previous.length === 0) {
-      return Response.json({ ok: true, titles: 0, descriptions: 0, narrations: 0, captions: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
+    const tourFieldsChanged = Object.keys(tourPatch).length;
+    if (previous.length === 0 && tourFieldsChanged === 0) {
+      return Response.json({ ok: true, titles: 0, descriptions: 0, narrations: 0, captions: 0, tour_fields: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
     }
 
-    // One write, all of it or none of it.
-    await base44.asServiceRole.entities.Walk.update(walk.id, { waypoints: next });
+    // One write, all of it or none of it — the tour's own texts and the waypoints together.
+    await base44.asServiceRole.entities.Walk.update(walk.id, { ...tourPatch, waypoints: next });
 
     await base44.asServiceRole.entities.TourTextImport.create({
       walk_id: walk.id,
@@ -254,7 +288,11 @@ export default async function(req) {
       descriptions_changed: descriptionsChanged,
       narrations_changed: narrationsChanged,
       captions_changed: captionsChanged,
+      tour_fields_changed: tourFieldsChanged,
       previous_waypoints: previous,
+      // Only the fields the import actually replaced, so "Undo last import" puts back
+      // exactly those and leaves everything else alone.
+      ...(tourFieldsChanged > 0 ? { previous_tour_texts: previousTour } : {}),
       undone: false,
     });
 
@@ -264,6 +302,7 @@ export default async function(req) {
       descriptions: descriptionsChanged,
       narrations: narrationsChanged,
       captions: captionsChanged,
+      tour_fields: tourFieldsChanged,
     });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

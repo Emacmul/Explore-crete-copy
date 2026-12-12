@@ -47,6 +47,25 @@
 // Everything above only ever widens what matches; the restored text is still exactly what
 // the source contained, so a wrong match can only leave a word untranslated, never altered.
 const LATIN_ONLY_RE = /^[A-Za-z\u00C0-\u024F' .-]+$/;
+// Ordinary English words are NEVER protected, whatever the pronunciation dictionary
+// happens to contain. The dictionary currently holds an entry for "the" — so every "the"
+// in an English source was swapped for a marker like any other entry, the model never saw
+// it and so never translated it, and it came back sitting inside the finished text: German
+// "Der The Spaziergang … zum the Gipfel", Hebrew "של the" (Enda, 2026-12-12). An English
+// article, preposition, pronoun or auxiliary verb is never a name whose pronunciation
+// needs saving, so these are dropped from the candidates before any matching happens.
+const ENGLISH_FUNCTION_WORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'at', 'for', 'with',
+  'from', 'by', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'it', 'its',
+  'this', 'that', 'these', 'those', 'there', 'their', 'them', 'they', 'he', 'she', 'his',
+  'her', 'him', 'me', 'my', 'we', 'our', 'us', 'you', 'your', 'not', 'if', 'then', 'than',
+  'so', 'up', 'down', 'out', 'off', 'over', 'under', 'into', 'onto', 'about', 'after',
+  'before', 'through', 'between', 'during', 'while', 'when', 'where', 'what', 'which',
+  'who', 'whom', 'how', 'all', 'any', 'some', 'more', 'most', 'other', 'such', 'only',
+  'own', 'same', 'too', 'very', 'can', 'will', 'would', 'should', 'could', 'may', 'might',
+  'must', 'do', 'does', 'did', 'done', 'have', 'has', 'had', 'also', 'just', 'still',
+  'even', 'both', 'each', 'few', 'many', 'much',
+]);
 const HEBREW_RE = /[\u0590-\u05FF]/;
 const ARABIC_RE = /[\u0600-\u06FF]/;
 // Hebrew prefixes that attach to the next word: bet, he, vav, kaf, lamed, mem, shin.
@@ -103,6 +122,9 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
     .map((w) => stripOptionalMarks(String(w || '').trim()))
     .filter(Boolean)))
     .filter((w) => (LATIN_ONLY_RE.test(w) ? w.length >= 3 : w.length >= 2))
+    // See ENGLISH_FUNCTION_WORDS above — a dictionary entry that is an ordinary English
+    // word would leave that word untranslated inside every target language.
+    .filter((w) => !ENGLISH_FUNCTION_WORDS.has(w.toLowerCase()))
     // Longest first: a multi-word entry consumes its words before any single-word entry
     // inside it gets a chance to split it up.
     .sort((a, b) => b.length - a.length);

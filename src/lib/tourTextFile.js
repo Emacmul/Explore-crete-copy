@@ -4,7 +4,15 @@
 // button so the two can never drift apart. The layout is fixed by Enda (2026-12-12):
 //
 //   [TOUR ID: abc123]  [LANGUAGE: DE]
+//
+//   Tour name
 //   Agios Konstantinos 1: Profitis Ilias
+//
+//   Tour description
+//   Ein kurzer Rundweg über den Hügel …
+//
+//   Safety notes
+//   Feste Schuhe, mindestens 1 Liter Wasser …
 //
 //   [WAYPOINT ID: wp_7f3a91c4]
 //   API1a-PS - Parkplatz Agios Konstantinos.
@@ -17,9 +25,10 @@
 //   Captions
 //   Parkplatz Agios Konstantinos
 //
-// Four things are ever editable in the file: the title (after " - "), the description,
-// the narration and the captions — one line per photo, in photo order, an empty line for
-// an empty caption. The narration is the exact text the audio is generated from (every
+// Editable in the file: the tour's own name, description and safety notes (each under its
+// heading at the top — Enda, 2026-12-12), then per stop the title (after " - "), the
+// description, the narration and the captions — one line per photo, in photo order, an
+// empty line for an empty caption. The narration is the exact text the audio is generated from (every
 // tour type, English masters included); its section may be empty on a tour that has no
 // narration yet. A file exported before the Narration section existed simply has none,
 // and importing it leaves every stored narration exactly as it is.
@@ -63,9 +72,19 @@ export function applyWaypointTitle(walk, wp, title) {
 // ---------------------------------------------------------------------------------
 
 export function buildTourTextLines(walk) {
+  // The tour's own texts come first, each under its own heading, so they can be corrected
+  // in the same file as the stops and brought back in by the import.
   const lines = [
     `[TOUR ID: ${walk.id}]  [LANGUAGE: ${tourLanguageCode(walk)}]`,
+    '',
+    'Tour name',
     walk.name || '',
+    '',
+    'Tour description',
+    ...String(walk.description || '').split('\n'),
+    '',
+    'Safety notes',
+    ...String(walk.safety_notes || '').split('\n'),
     '',
   ];
   for (const wp of walk.waypoints || []) {
@@ -122,6 +141,14 @@ export function tourTextFileName(walk) {
 
 const TOUR_HEADER_RE = /^\[TOUR ID:\s*(.+?)\]\s+\[LANGUAGE:\s*(.+?)\]/i;
 const WAYPOINT_HEADER_RE = /^\[WAYPOINT ID:\s*(.+?)\]/i;
+// The tour's own three texts, each introduced by its heading. An export made before these
+// headings existed simply has none of them, and such a file then leaves the tour's own
+// texts exactly as they are.
+const TOUR_SECTION_HEADINGS = {
+  'tour name': 'name',
+  'tour description': 'description',
+  'safety notes': 'safety_notes',
+};
 
 // Word (and the .docx paragraph reader) silently drops trailing spaces at the end of a
 // line, so a stored script that has one would look "changed" on every export/import even
@@ -134,7 +161,9 @@ function sameTourText(a, b) {
 
 /**
  * Parse the paragraph lines of an exported (and then Word-edited) .docx.
- * Returns { tourId, language, waypoints: [{ id, title, description, captionLines }] }.
+ * Returns { tourId, language, waypoints: [{ id, title, description, captionLines }],
+ * tour: { name, description, safety_notes } } — a tour text the file doesn't carry is
+ * null, meaning "leave the stored one alone".
  * Throws a plain Error with a message meant for the Admin when the file isn't the
  * expected shape at all — everything that needs to name a specific waypoint is left to
  * validateTourText below.
@@ -151,6 +180,7 @@ export function parseTourTextLines(rawLines) {
   const language = header[2].trim().toUpperCase();
 
   const blocks = [];
+  const preamble = [];
   let current = null;
   for (let i = headerIndex + 1; i < lines.length; i++) {
     const line = lines[i];
@@ -161,7 +191,35 @@ export function parseTourTextLines(rawLines) {
       continue;
     }
     if (current) current.lines.push(line);
+    else preamble.push(line);
   }
+
+  // The tour's own texts: everything between the header and the first stop, grouped by
+  // heading. Lines that belong to no heading (an older export's bare tour name, an
+  // explanatory note someone typed) are ignored rather than treated as text.
+  const tourBuffers = { name: null, description: null, safety_notes: null };
+  let tourField = null;
+  for (const line of preamble) {
+    const field = TOUR_SECTION_HEADINGS[line.trim().toLowerCase()];
+    if (field) {
+      tourField = field;
+      tourBuffers[field] = [];
+      continue;
+    }
+    if (tourField) tourBuffers[tourField].push(line);
+  }
+  const trimBlankEdges = (arr) => {
+    const out = (arr || []).slice();
+    while (out.length && !out[0].trim()) out.shift();
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out;
+  };
+  const tour = {
+    // A tour name is one line; if Word wrapped it, the pieces are joined back with a space.
+    name: tourBuffers.name == null ? null : trimBlankEdges(tourBuffers.name).join(' ').trim(),
+    description: tourBuffers.description == null ? null : trimBlankEdges(tourBuffers.description).join('\n'),
+    safety_notes: tourBuffers.safety_notes == null ? null : trimBlankEdges(tourBuffers.safety_notes).join('\n'),
+  };
 
   const waypoints = blocks.map((block) => {
     const body = block.lines;
@@ -202,7 +260,7 @@ export function parseTourTextLines(rawLines) {
     };
   });
 
-  return { tourId, language, waypoints };
+  return { tourId, language, waypoints, tour };
 }
 
 /**
@@ -219,6 +277,28 @@ export function validateTourText(walk, parsed) {
   }
   if (String(parsed.language || '').toUpperCase() !== expectedLanguage) {
     errors.push(`This file is marked [LANGUAGE: ${parsed.language}], but this tour's language is ${expectedLanguage}.`);
+  }
+
+  // The tour's own texts, when the file carries them — same rule as a stop: the name may
+  // never be emptied, and a description or safety notice that had text may never be
+  // silently blanked. A file exported before these sections existed carries none of them
+  // (null), and then the stored texts are left exactly as they are.
+  const tourTexts = {};
+  if (parsed.tour) {
+    for (const field of ['name', 'description', 'safety_notes']) {
+      const value = parsed.tour[field];
+      if (value == null) continue;
+      tourTexts[field] = field === 'name' ? String(value).trim() : String(value);
+    }
+    if ('name' in tourTexts && !tourTexts.name) {
+      errors.push('The tour name is empty.');
+    }
+    if ('description' in tourTexts && !tourTexts.description.trim() && String(walk.description || '').trim()) {
+      errors.push('The tour description has been emptied.');
+    }
+    if ('safety_notes' in tourTexts && !tourTexts.safety_notes.trim() && String(walk.safety_notes || '').trim()) {
+      errors.push('The safety notes have been emptied.');
+    }
   }
 
   const tourWaypoints = walk.waypoints || [];
@@ -285,7 +365,7 @@ export function validateTourText(walk, parsed) {
     }
   }
 
-  return { errors, waypoints: resolved };
+  return { errors, waypoints: resolved, tour: tourTexts };
 }
 
 /**
@@ -321,6 +401,24 @@ export function buildTourTextChanges(walk, imported) {
       narration: narrationChanged ? { before: oldNarration, after: block.narration } : null,
       captions: captionChanges,
     });
+  }
+  return changes;
+}
+
+/**
+ * The tour's own three texts (name, description, safety notes) as old → new, for the same
+ * review list — only the ones that genuinely differ, so an untouched tour shows nothing.
+ */
+export function buildTourFieldChanges(walk, tour) {
+  if (!tour) return [];
+  const labels = { name: 'Tour name', description: 'Tour description', safety_notes: 'Safety notes' };
+  const changes = [];
+  for (const field of ['name', 'description', 'safety_notes']) {
+    const after = tour[field];
+    if (after == null) continue;
+    const before = String(walk[field] || '');
+    if (sameTourText(before, after)) continue;
+    changes.push({ field, label: labels[field], before, after });
   }
   return changes;
 }
