@@ -32,9 +32,11 @@
 // uses to flip finished on a locked clone).
 //
 // Rules of thumb:
-//  - Only waypoints the master actually HAS images for are propagated. A master
-//    waypoint with no images at all never clears anything from a clone (so a clone
-//    can never lose images it somehow has and the master doesn't).
+//  - The master is AUTHORITATIVE for photos, removals included (2026-12-12, Enda): a
+//    photo the Admin deletes in the master — the last one at a stop too — is removed
+//    from every clone, because a wrong photo must not survive in a translation the
+//    narrator cannot edit. A master record with no waypoints at all is skipped, so an
+//    empty or partial fetch can never wipe every clone.
 //  - Idempotent on the master-managed fields: a clone whose image_urls/image_url
 //    already match the master (and whose caption array is already the right length)
 //    is skipped entirely (no write), so repeated runs / saves cost zero extra writes
@@ -81,26 +83,42 @@ function waypointImagesKey(wp: any) {
 // The caption array a clone should hold once its photos match the master's: the clone's
 // existing caption kept at every index that still has a photo, '' padded for any new
 // photo index, and the tail dropped for any removed photo. Never copies master text.
-function alignCaptions(cloneCaptions: any[], desiredLen: number) {
-  const cur = Array.isArray(cloneCaptions) ? cloneCaptions : [];
-  const aligned: string[] = [];
-  for (let k = 0; k < desiredLen; k++) {
-    aligned.push(typeof cur[k] === 'string' ? cur[k] : '');
-  }
-  return aligned;
+function photosOf(wp: any): string[] {
+  if (Array.isArray(wp?.image_urls) && wp.image_urls.length > 0) return wp.image_urls;
+  return typeof wp?.image_url === 'string' && wp.image_url ? [wp.image_url] : [];
+}
+
+// Captions follow their PHOTO, not their slot (2026-12-12): when the Admin deletes the
+// first photo of a stop, keeping captions by position would leave every remaining photo
+// wearing the previous one's translated caption. So each of the master's photos is looked
+// up in the clone's old photo→caption pairing; only when the photo count is unchanged
+// (nothing added or removed) is the clone's caption at the same position used as-is.
+function alignCaptions(cloneWp: any, masterWp: any) {
+  const oldUrls = photosOf(cloneWp);
+  const oldCaps = Array.isArray(cloneWp?.image_captions) ? cloneWp.image_captions : [];
+  const newUrls = photosOf(masterWp);
+  const byUrl = new Map<string, string>();
+  oldUrls.forEach((url, i) => {
+    if (url && typeof oldCaps[i] === 'string' && !byUrl.has(url)) byUrl.set(url, oldCaps[i]);
+  });
+  return newUrls.map((url, i) => {
+    const carried = byUrl.get(url);
+    if (typeof carried === 'string') return carried;
+    return oldUrls.length === newUrls.length && typeof oldCaps[i] === 'string' ? oldCaps[i] : '';
+  });
 }
 
 export async function propagateWaypointImages(base44: any, master: any) {
   const clones = await base44.asServiceRole.entities.Walk.filter({ clone_of: master.id });
-  // Master waypoint -> images, keyed the same way the live-tour gate in
-  // saveWalkForBackend keys waypoints (segment_id, name#index fallback). Only
-  // waypoints that actually carry images make it into this map.
+  // Master waypoint -> its photos, keyed by the waypoint's own coordinates (NOT the
+  // segment_id, which several stops share). Every master waypoint is in the map,
+  // including ones with no photos left: the master is the source of truth, so a
+  // deleted photo must disappear from the clones too.
   const masterWaypoints: any[] = Array.isArray(master.waypoints) ? master.waypoints : [];
+  if (masterWaypoints.length === 0) return 0;
   const masterImages = new Map<string, any>();
   masterWaypoints.forEach((wp: any) => {
     if (!wp) return;
-    const hasImages = (Array.isArray(wp.image_urls) && wp.image_urls.length > 0) || (typeof wp.image_url === 'string' && wp.image_url);
-    if (!hasImages) return;
     const key = waypointPhotoKey(wp);
     if (!key) return;
     masterImages.set(key, wp);
@@ -135,7 +153,7 @@ export async function propagateWaypointImages(base44: any, master: any) {
         ...wp,
         image_urls: masterWp.image_urls ?? [],
         image_url: masterWp.image_url ?? '',
-        image_captions: alignCaptions(wp.image_captions, desiredLen),
+        image_captions: alignCaptions(wp, masterWp),
       };
     });
     if (changed) {
