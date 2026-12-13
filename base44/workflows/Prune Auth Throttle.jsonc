@@ -16,7 +16,7 @@
       "ends_after_count": null
     }
   },
-  "description": "Deletes sign-in throttle records that have been inactive for more than 24 hours. Records still enforcing a pause, cooldown or hourly cap are never deleted.",
+  "description": "Deletes sign-in throttle records that have been inactive for more than 24 hours, and device verification-code records more than 24 hours old that are expired, superseded, failed or already verified. Records still enforcing a pause, cooldown or hourly cap, and codes that are still usable, are never deleted.",
   "name": "Prune Auth Throttle",
   "definition": {
     "document": {
@@ -34,8 +34,8 @@
           },
           "then": "end",
           "x-base44": {
-            "title": "Delete idle throttle records",
-            "description": "Older than 24 hours, no restriction in force"
+            "title": "Delete idle throttle and spent verification records",
+            "description": "Throttle rows idle for more than 24 hours, and spent verification codes older than 24 hours"
           }
         }
       }
