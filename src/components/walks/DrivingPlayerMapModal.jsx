@@ -46,14 +46,23 @@ function CenterOnFirstFix({ position }) {
  *
  * Uses OfflineTileLayer (not a plain network TileLayer) so the map keeps working from the
  * same offline tile cache the downloaded tour already uses — a driver checking their
- * bearings is exactly the low-signal moment a network-only map would fail. The tour's
- * route line is drawn too (same styling as WalkDetailMap) so "where am I relative to the
- * route" is answerable at a glance, plus a live position marker with its accuracy circle.
+ * bearings is exactly the low-signal moment a network-only map would fail. A DriveAbout
+ * also gets the tour's route line (same styling as WalkDetailMap) so "where am I relative
+ * to the road" is answerable at a glance, plus a live position marker with its accuracy
+ * circle. A WalkAbout does NOT get the line — see showRouteLine below.
  * currentPos/gpsAccuracy arrive as props from the player's own GPS watch (which stays
  * running while paused), so no second watcher is spawned here.
  */
 export default function DrivingPlayerMapModal({ walk, currentPos, gpsAccuracy, focusPoint, onClose, t }) {
   const trailPath = walk?.trail_path || [];
+  // Per Enda (2026-12-13): a WalkAbout is done stop by stop — nobody walks the recorded
+  // track itself, and on the ground that track cuts across buildings and closes gaps where
+  // the phone's GPS drifted, so on screen it reads as a badly drawn route rather than a
+  // guide. It is therefore not drawn on a WalkAbout's customer map at all; the street map
+  // and the position dot carry "where am I" on their own. Walks/Hikes and DriveAbouts keep
+  // their line, because there the line IS the route you follow. The admin editors keep it
+  // too — that line is the surface waypoints are placed on.
+  const showRouteLine = walk?.tour_category !== 'WBT';
   // With no live fix (GPS lost, or the tour stopped), focusPoint is the last stop the
   // driver actually reached — the map opens there rather than jumping back to the tour's
   // very start, which is what made "where was I?" unanswerable before.
@@ -88,7 +97,7 @@ export default function DrivingPlayerMapModal({ walk, currentPos, gpsAccuracy, f
           <OfflineTileLayer url={MAP_TILE_URL} attribution={MAP_ATTRIBUTION} />
           <CenterOnFirstFix position={shownPos} />
 
-          {splitTrailRuns(trailPath, walk?.trail_breaks).map((run, ri) => run.length > 1 && (
+          {showRouteLine && splitTrailRuns(trailPath, walk?.trail_breaks).map((run, ri) => run.length > 1 && (
             <Polyline
               key={`run-${ri}`}
               positions={run}
