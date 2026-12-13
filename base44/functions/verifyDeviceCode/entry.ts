@@ -6,6 +6,7 @@ import {
   isoNow, isoPlusMinutes, findDevice, listDevicesForUser, upsertSession,
   deactivateOtherSessions, fetchWpToken,
 } from "../../shared/deviceAuth.ts";
+import { matchesVerificationCode } from "../../shared/deviceCodeHash.ts";
 
 export default async function (req: Request): Promise<Response> {
   try {
@@ -26,6 +27,8 @@ export default async function (req: Request): Promise<Response> {
     const base44 = createClientFromRequest(req);
     const svc = base44.asServiceRole;
     const siteUrl = secrets.get("WC_SITE_URL");
+    // Same key loginWithDeviceCheck hashed the stored code with (see shared/deviceCodeHash.ts).
+    const codeHashSecret = secrets.get("DEVICE_CODE_HMAC_SECRET");
 
     // Find the newest pending challenge for this email+device.
     const challenges = await svc.entities.DeviceChallenge.filter({ user_email: email, device_id, status: "pending" });
@@ -48,8 +51,12 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ error: "This code has expired. Please start sign-in again." }, { status: 410 });
     }
 
-    // Code comparison.
-    if (String(challenge.code) !== String(code)) {
+    // Code comparison — constant time, against the keyed hash that is now the only form
+    // stored (see shared/deviceCodeHash.ts). A code that was already pending when hashing
+    // went live is still held in clear text; it is accepted only while unexpired (checked
+    // above), so that compatibility ends by itself within the code's ten-minute life.
+    const codeMatches = await matchesVerificationCode(challenge.code, code, email, device_id, codeHashSecret);
+    if (!codeMatches) {
       const nextAttempts = (challenge.attempts || 0) + 1;
       if (nextAttempts >= MAX_ATTEMPTS) {
         await svc.entities.DeviceChallenge.update(challenge.id, {

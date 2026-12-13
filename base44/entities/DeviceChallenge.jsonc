@@ -12,7 +12,7 @@
     },
     "code": {
       "type": "string",
-      "description": "6-digit verification code emailed to the user"
+      "description": "Keyed hash of the 6-digit code that was emailed to the user \u2014 never the code itself. Stored as 'hmac:v1:<hex>': HMAC-SHA256 keyed with the server-side secret DEVICE_CODE_HMAC_SECRET, over email|device|code, and compared in constant time at verification (see shared/deviceCodeHash.ts). The plain code exists only long enough to be emailed. A row created before 2026-12-13 may still hold the plain 6-digit code; such a code is accepted only until it expires, and the nightly clean-up then removes the row."
     },
     "expires_at": {
       "type": "string",

@@ -10,6 +10,7 @@ import {
   getClientIp, checkPasswordThrottle, recordPasswordFailure, clearPasswordFailures,
   checkSendThrottle, recordCodeSend,
 } from "../../shared/authThrottle.ts";
+import { hashVerificationCode } from "../../shared/deviceCodeHash.ts";
 
 export default async function (req: Request): Promise<Response> {
   try {
@@ -33,6 +34,9 @@ export default async function (req: Request): Promise<Response> {
     const base44 = createClientFromRequest(req);
     const svc = base44.asServiceRole;
     const siteUrl = secrets.get("WC_SITE_URL");
+    // Key for the device-code hash — a secret of its own, deliberately not the WordPress one
+    // (security review, 2026-12-13). See shared/deviceCodeHash.ts.
+    const codeHashSecret = secrets.get("DEVICE_CODE_HMAC_SECRET");
 
     // 0. Server-side throttle on repeated failed passwords (security review, 2026-12-13),
     // counted per account AND per IP address — see shared/authThrottle.ts. This runs BEFORE
@@ -174,10 +178,12 @@ export default async function (req: Request): Promise<Response> {
 
     const code = generateSixDigitCode();
     const expiresAt = isoPlusMinutes(CODE_EXPIRY_MIN);
+    // Only the keyed hash is stored — the plain code exists only long enough to be emailed
+    // and is never written to the database or to a log (see shared/deviceCodeHash.ts).
     const challenge = await svc.entities.DeviceChallenge.create({
       user_email: email,
       device_id,
-      code,
+      code: await hashVerificationCode(code, email, device_id, codeHashSecret),
       expires_at: expiresAt,
       attempts: 0,
       status: "pending",
