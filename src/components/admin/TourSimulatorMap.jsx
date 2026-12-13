@@ -4,6 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { calculateBearing, splitTrailRuns } from '@/lib/routeExport';
 import { escapeHtml } from '@/lib/escapeHtml';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM } from '@/lib/mapTiles';
 
 const R_EARTH = 6371000;
 
@@ -432,20 +433,17 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
 
   // zoomSnap 0.1 below: Leaflet normally only fits to WHOLE zoom levels, which can leave a
   // location showing up to twice as wide as needed (Enda, 2026-09-20). Fine steps fit it tightly.
-  // maxZoom 19 — one level PAST the tile server's sharpest zoom (18): Leaflet upscales
-  // the z18 tiles for z19, slightly soft but double the on-screen magnification, which
-  // is exactly what a quay-wall/packed location needs (Enda, 2026-10-17: WAR1's two
-  // walkways only separate visually when zoomed right in). Without maxZoom here the
-  // map just goes blank past the tile layer's own default limit, which reads as "it
-  // doesn't zoom in any closer" rather than as a choice. maxNativeZoom pins the real
-  // tile requests at 18 so z19 never asks the server for tiles it doesn't serve.
+  // maxZoom MAP_MAX_ZOOM: a quay-wall/packed location needs to be zoomed right in for its
+  // walkways to separate visually (Enda, 2026-10-17: WAR1). Without a maxZoom here the map
+  // just goes blank past the tile layer's own limit, which reads as "it doesn't zoom in any
+  // closer" rather than as a choice.
   return (
-    <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={19} className="w-full h-full" style={{ minHeight: '350px' }}>
+    <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={MAP_MAX_ZOOM} className="w-full h-full" style={{ minHeight: '350px' }}>
       <TileLayer
-        url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
-        attribution='&copy; OpenStreetMap contributors'
-        maxZoom={19}
-        maxNativeZoom={18}
+        url={MAP_TILE_URL}
+        attribution={MAP_ATTRIBUTION}
+        maxZoom={MAP_MAX_ZOOM}
+        maxNativeZoom={MAP_MAX_ZOOM}
       />
       <ManualZoomTracker userZoomedRef={userZoomedRef} />
       <FitBounds trailPath={trailPath} waypoints={waypoints} userZoomedRef={userZoomedRef} framedKeyRef={framedKeyRef} />

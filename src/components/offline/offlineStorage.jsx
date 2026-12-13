@@ -10,6 +10,7 @@ import * as offlineStorageService from '@/lib/offlineStorageService';
 import { splitTrailRuns } from '@/lib/routeExport';
 import { ensureVerifiedClip } from '@/lib/audioIntegrity';
 import { storageKeyFor, familyIdOf, langOf } from '@/lib/offlineKeys';
+import { MAP_TILE_URL } from '@/lib/mapTiles';
 
 export const saveWalkOffline = offlineStorageService.saveWalkData;
 export const getOfflineWalk = offlineStorageService.getWalkData;
@@ -43,8 +44,10 @@ export const getCachedTile = offlineStorageService.getCachedTile;
  * Returns { total, cached } counts.
  */
 export async function preCacheWalkTiles(walk, onProgress) {
+  // Exactly the URL the live map requests (see lib/mapTiles.js) — the cache is keyed by
+  // URL, so a downloaded tour's tiles only match if both sides ask for the same address.
   const tileUrl = (z, x, y) =>
-    `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+    MAP_TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
   const lat2tile = (lat, zoom) =>
     Math.floor(((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2) * Math.pow(2, zoom));

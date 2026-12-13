@@ -3,6 +3,7 @@ import { MapContainer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import OfflineTileLayer from './OfflineTileLayer';
+import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/mapTiles';
 
 // Fix default marker icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -73,10 +74,7 @@ export default function CreteMap({ walks, selectedWalk, onWalkSelect, onMapClick
       className="w-full h-full rounded-xl"
       style={{ minHeight: '400px' }}
     >
-      <OfflineTileLayer
-        url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      />
+      <OfflineTileLayer url={MAP_TILE_URL} attribution={MAP_ATTRIBUTION} />
       <MapBoundsController />
       <MapClickHandler onMapClick={onMapClick} />
       

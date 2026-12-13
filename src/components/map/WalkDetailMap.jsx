@@ -4,6 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import OfflineTileLayer from './OfflineTileLayer';
 import LiveGpsMarker from './LiveGpsMarker';
+import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/mapTiles';
 import { splitTrailRuns } from '@/lib/routeExport';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
@@ -98,10 +99,7 @@ export default function WalkDetailMap({ walk, followGps = false, lastReachedInde
       className="w-full h-full"
       style={{ minHeight: '300px' }}
     >
-      <OfflineTileLayer
-        url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      />
+      <OfflineTileLayer url={MAP_TILE_URL} attribution={MAP_ATTRIBUTION} />
 
       <FitBoundsToTrail trailPath={trailPath} waypoints={waypoints} />
 
