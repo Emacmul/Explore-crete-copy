@@ -129,7 +129,10 @@ export function buildPublicReleases({ walks, versions, category = null, limit = 
       distance_km: content.distance_km ?? null,
       duration_hours: content.duration_hours ?? null,
       elevation_gain_m: content.elevation_gain_m ?? null,
-      price_eur: content.price_eur ?? (master.price_eur ?? null),
+      // Price is commercial information, read live from the release's own working record —
+      // never another language's. The snapshot is only a fallback for a release whose
+      // working record no longer exists.
+      price_eur: source?.price_eur ?? content.price_eur ?? (english ? (master.price_eur ?? null) : null),
       creem_product_id: saleProductId,
       checkout_url: saleCheckoutUrl,
       // Original publication date for this language — never moves on edit/republish.

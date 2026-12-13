@@ -151,6 +151,21 @@ export default async function(req) {
       return Response.json({ error: 'patch is required' }, { status: 400 });
     }
 
+    // One CREEM product belongs to exactly ONE tour language (2026-12-13). Two languages
+    // sharing a product would make a single payment unlock the wrong narration, so a save
+    // that assigns an id already held by a different tour/language is refused outright.
+    if (actor.kind === 'admin' && typeof patch.creem_product_id === 'string' && patch.creem_product_id.trim()) {
+      const wanted = patch.creem_product_id.trim();
+      const holders = await base44.asServiceRole.entities.Walk.filter({ creem_product_id: wanted });
+      const clash = (Array.isArray(holders) ? holders : []).find(w => String(w.id) !== String(id));
+      if (clash) {
+        const label = clash.target_language ? `${clash.name || clash.code || 'another tour'} (${clash.target_language})` : (clash.name || clash.code || 'another tour');
+        return Response.json({
+          error: `That CREEM product is already assigned to ${label}. Each language of a tour needs its own product.`,
+        }, { status: 400 });
+      }
+    }
+
     // --- Admin: unrestricted, matches today's direct-SDK behaviour ---
     if (actor.kind === 'admin') {
       // Per Enda: a tour must NEVER become publicly purchasable while any of its

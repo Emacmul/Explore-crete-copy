@@ -4,6 +4,9 @@ import { isTokenGenuine } from '../../shared/wpToken.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
 import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
+// Same live commerce source and family+language entitlement rule as the online catalogue —
+// see tourCommerce.ts (2026-12-13).
+import { commerceFromRecord, purchaseCoversLanguage } from '../../shared/tourCommerce.ts';
 
 Deno.serve(async (req) => {
   try {
@@ -89,6 +92,7 @@ Deno.serve(async (req) => {
     // serve (English preference, then alphabetical), so the library never advertises a
     // version customers can't actually open. Output shape is unchanged for the client.
     const allWalks = await base44.asServiceRole.entities.Walk.list('-created_date', 1000);
+    const walksById = new Map((Array.isArray(allWalks) ? allWalks : []).map(w => [w.id, w]));
 
     const originals = allWalks.filter(w => !w.clone_of);
     const clones = allWalks.filter(w => !!w.clone_of);
@@ -156,17 +160,27 @@ Deno.serve(async (req) => {
         if (version) return version.content || {};
         return legacyByLang.get(l) || null;
       };
-      // PER-LANGUAGE OWNERSHIP (2026-12-04): a purchase covers exactly the language whose
-      // product id it carries. A manual admin gift, or a free sample, covers the whole tour.
-      const productFor = (l) => {
-        const rec = recordFor(l);
-        if (rec?.creem_product_id) return rec.creem_product_id;
-        return l === 'English' ? (master?.creem_product_id || null) : null;
+      // Commerce comes LIVE from each language's own working record (the one its published
+      // version was taken from, or the legacy record itself) — never the snapshot, so a
+      // product or price change needs no republish.
+      const commerceFor = (l) => {
+        const version = snapshotLangs.get(l);
+        const working = version ? (walksById.get(version.source_walk_id) || null) : (legacyByLang.get(l) || null);
+        return commerceFromRecord(working, l === 'English' ? master : null);
       };
+      // OWNERSHIP IS FAMILY + LANGUAGE (2026-12-13): identical rule to getWalkCatalog, so
+      // online access, My Library and offline downloads can never disagree. A purchase keeps
+      // granting its language after a CREEM product id changes; sandbox/refunded/revoked rows
+      // never count; no language borrows another's purchase. A manual admin gift and a free
+      // sample cover the whole tour, as they always have.
       const ownedLangs = [...langs].filter((l) => {
         if (isSample || familyGifted) return true;
-        const pid = productFor(l);
-        return !!(pid && ownedProductIds.has(pid));
+        const commerce = commerceFor(l);
+        return eligiblePurchases.some((p) => purchaseCoversLanguage(p, {
+          familyId,
+          language: l,
+          productIdCurrent: commerce.product_id_current,
+        }));
       });
       if (ownedLangs.length === 0) continue;
 

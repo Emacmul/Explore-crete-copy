@@ -9,6 +9,9 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { isSessionRevoked } from '../../shared/deviceAuth.ts';
 import { isWalkPublic } from '../../shared/walkPublish.ts';
 import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
+// Commerce is live metadata from each language's working record; ownership is family +
+// language — see tourCommerce.ts for the full reasoning (2026-12-13).
+import { commerceFromRecord, purchaseCoversLanguage } from '../../shared/tourCommerce.ts';
 
 // Anonymous-visitor write amplification (2026-11-04 review): this endpoint is reachable
 // without login and runs with the service role, so an unconditional DebugCatalogLog write
@@ -95,7 +98,8 @@ const PUBLIC_CATALOG_FIELDS = [
   'buggy_friendly', 'manual_only_tour', 'related_tour_codes', 'announced_at',
   'safety_notes', 'start_lat', 'start_lng',
   // commerce
-  'price_eur', 'checkout_url', 'creem_product_id', 'is_sample_walk',
+  'price_eur', 'checkout_url', 'creem_product_id', 'checkout_environment', 'for_sale',
+  'is_sample_walk',
   // status flags the frontend reads for badges/language handling
   'approved', 'finished', 'target_language', 'clone_of',
 ];
@@ -180,14 +184,17 @@ export default async function(req) {
     // every published language, exactly as it always has.
     let ownedSet = new Set();
     let giftedFamilyIds = new Set();
+    // Usable (live, non-revoked) purchases, for the family+language entitlement check —
+    // access no longer depends on a product id still being the current one.
+    let usablePurchases = [];
     if (email && !sessionRevoked) {
       // A revoked purchase (refund/chargeback — see accessRevoker.ts) is kept in the table
       // but must not count as owned, or a refunded customer would keep the protected fields
       // below. Records from before that field existed have no status and are treated as active.
       const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: email });
-      const usable = purchases.filter(purchaseGrantsAccess);
-      ownedSet = new Set(usable.map(p => p.creem_product_id).filter(Boolean));
-      giftedFamilyIds = new Set(usable.filter(p => p.processor === 'manual').map(p => p.walk_id).filter(Boolean));
+      usablePurchases = purchases.filter(purchaseGrantsAccess);
+      ownedSet = new Set(usablePurchases.map(p => p.creem_product_id).filter(Boolean));
+      giftedFamilyIds = new Set(usablePurchases.filter(p => p.processor === 'manual').map(p => p.walk_id).filter(Boolean));
     }
 
     // Tester grants (2026-11-21): a free copy of ONE tour given to ONE person, for a tour that
@@ -203,6 +210,9 @@ export default async function(req) {
     }
 
     const all = await base44.asServiceRole.entities.Walk.list('-created_date', 1000);
+    // Every working record by id: a published version's commerce is read from the record it
+    // was published FROM (version.source_walk_id).
+    const walksById = new Map((Array.isArray(all) ? all : []).map(w => [w.id, w]));
 
     // ---- Active published versions, grouped per (family, language) pair ----
     // One deterministic winner per pair (same total order as resolveActiveVersion in
@@ -315,7 +325,19 @@ export default async function(req) {
         ]));
         // An admin can open every language, so "owned" is simply everything available.
         out._owned_langs = out._available_langs;
-        emitted.push({ out, isDraftPreview });
+        // A preview entry's commerce comes from its own working record, under the same
+        // live-only rule (a test checkout is never offered).
+        const adminCommerce = commerceFromRecord(active, null);
+        out.creem_product_id = adminCommerce.creem_product_id;
+        out.checkout_url = adminCommerce.checkout_url;
+        out.price_eur = adminCommerce.price_eur;
+        out.checkout_environment = adminCommerce.checkout_environment;
+        out.for_sale = adminCommerce.for_sale;
+        emitted.push({
+          out,
+          isDraftPreview,
+          owned: !!(adminCommerce.creem_product_id && ownedSet.has(adminCommerce.creem_product_id)),
+        });
       } else {
         // ---- Customer: per-(family, language) pair, snapshot first, legacy fallback ----
         const snapshotLangs = versionsByFamily.get(familyId) || new Map();
@@ -356,28 +378,33 @@ export default async function(req) {
           return null;
         };
 
-        // PER-LANGUAGE COMMERCE (2026-12-04): the product id and checkout link belong to the
-        // SERVED LANGUAGE's own record — the master for English, the translation clone for
-        // every other language. There is deliberately no cross-language fallback: a language
-        // without its own product is simply not for sale yet. English falls back to the
-        // master because the master IS the English record in the normal case (this only
-        // covers an English clone that was never given its own product).
-        const productFor = (r) => {
-          if (!r) return null;
-          if (r.content?.creem_product_id) return r.content.creem_product_id;
-          return r.lang === 'English' ? (metaOriginal?.creem_product_id || null) : null;
-        };
-        const checkoutFor = (r) => {
-          if (!r) return null;
-          if (r.content?.checkout_url) return r.content.checkout_url;
-          return r.lang === 'English' ? (metaOriginal?.checkout_url || null) : null;
+        // COMMERCE IS LIVE METADATA (2026-12-13): product id, checkout link, price and
+        // live/test status come from the SERVED LANGUAGE's own WORKING record — the record
+        // its published version was taken from, or the record itself for a legacy/tester
+        // serve — never from the immutable snapshot. A CREEM product can therefore be
+        // created or amended without republishing, and an old snapshot can never offer a
+        // stale or test checkout. Still no cross-language fallback: English may fall back to
+        // the master, which IS the English record.
+        const commerceFor = (r) => {
+          if (!r) return commerceFromRecord(null, null);
+          const working = r.version ? (walksById.get(r.version.source_walk_id) || null) : (r.content || null);
+          return commerceFromRecord(working, r.lang === 'English' ? metaOriginal : null);
         };
 
         const familyGifted = testerGranted || giftedFamilyIds.has(familyId);
+        // OWNERSHIP IS FAMILY + LANGUAGE (2026-12-13), not "its product id is still the
+        // current one": a verified production purchase keeps granting exactly the language
+        // it bought after that product is replaced, and is honoured whether or not the
+        // language is currently on sale. Sandbox/refunded/revoked rows never count, and no
+        // language ever borrows a sibling language's purchase.
         const ownedLangs = [...langs].filter((l) => {
           if (familyGifted) return true;
-          const pid = productFor(resolveLang(l));
-          return !!(pid && ownedSet.has(pid));
+          const commerce = commerceFor(resolveLang(l));
+          return usablePurchases.some((p) => purchaseCoversLanguage(p, {
+            familyId,
+            language: l,
+            productIdCurrent: commerce.product_id_current,
+          }));
         });
 
         // Which languages to emit:
@@ -434,11 +461,18 @@ export default async function(req) {
           }
           entryOut._available_langs = [...langs].sort((a, b) => a.localeCompare(b));
           entryOut._owned_langs = ownedLangs;
-          entryOut.creem_product_id = productFor(served);
-          entryOut.checkout_url = checkoutFor(served);
-          entryOut.price_eur = served.content?.price_eur ?? (served.lang === 'English' ? (metaOriginal?.price_eur ?? null) : null);
+          const commerce = commerceFor(served);
+          entryOut.creem_product_id = commerce.creem_product_id;
+          entryOut.checkout_url = commerce.checkout_url;
+          entryOut.price_eur = commerce.price_eur;
+          entryOut.checkout_environment = commerce.checkout_environment;
+          entryOut.for_sale = commerce.for_sale;
           entryOut.is_sample_walk = served.content?.is_sample_walk ?? (served.lang === 'English' ? (metaOriginal?.is_sample_walk === true) : false);
-          emitted.push({ out: entryOut, isDraftPreview: false });
+          emitted.push({
+            out: entryOut,
+            isDraftPreview: false,
+            owned: familyGifted || ownedLangs.includes(served.lang),
+          });
         }
       }
 
@@ -454,13 +488,8 @@ export default async function(req) {
       out._family_id = familyId;
       out._is_draft_preview = isDraftPreview;
 
-      // Commerce is per SERVED LANGUAGE (2026-12-04). The customer branch already set these
-      // from the pair's own record; the admin branch carries the working record's own
-      // fields. English falls back to the master's values, because the master IS the English
-      // record in the normal case. Always read live, so a price change needs no republish.
-      out.creem_product_id = out.creem_product_id || (out._active_lang === 'English' ? (metaOriginal?.creem_product_id || null) : null);
-      out.checkout_url = out.checkout_url || (out._active_lang === 'English' ? (metaOriginal?.checkout_url || null) : null);
-      out.price_eur = out.price_eur ?? (out._active_lang === 'English' ? (metaOriginal?.price_eur ?? null) : null);
+      // Commerce was already resolved per served language above (customer branch) or from
+      // the preview's own working record (admin branch) — always live, never the snapshot.
       out.is_sample_walk = out.is_sample_walk ?? (out._active_lang === 'English' ? (metaOriginal?.is_sample_walk === true) : false);
 
       // Per Enda (follow-up 180): the map "icon"/marker for a walk must sit at WP1 (the
@@ -485,7 +514,7 @@ export default async function(req) {
       // admin previewing their own unpublished tour would hit the paywall and lose
       // trail_path/waypoints — exactly the content they need to actually test it.
       const accessible = out.is_sample_walk === true
-        || !!(out.creem_product_id && ownedSet.has(out.creem_product_id))
+        || entry.owned === true
         || isDraftPreview
         || testerFamilyIds.has(familyId)
         || giftedFamilyIds.has(familyId);
