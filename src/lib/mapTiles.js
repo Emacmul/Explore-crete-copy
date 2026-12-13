@@ -30,17 +30,14 @@ export const MAP_MAX_ZOOM = 16;
 export const MAP_MAX_NATIVE_ZOOM = 16;
 
 /**
- * Deep zoom (the admin editors: placing waypoints and trail points on the exact spot).
+ * The deepest zoom the admin map opens at — the same 16 as everywhere else.
  *
- * Past level 16 the light-gray service has nothing left, so there is a choice: stretch the
- * level-16 picture (giant blurry street names, which is what the owner rightly refused) or
- * show something that genuinely has detail at that scale. Level 17 and deeper therefore use
- * Esri's aerial imagery: real rooftops, paths and walls, with no labels and no icons of any
- * kind, so a marker can be dropped precisely. Level 16 and below stay the clean light-gray
- * street map, and the customer-facing maps never go past 16 at all.
+ * The light-gray service has no tiles past level 16: asked for 17, 18 or 19 it returns a
+ * blank tile, so Leaflet can only enlarge the level-16 picture. That is what produced the
+ * giant blurry street names Enda refused (2026-12-13) — and the aerial photography that was
+ * tried instead made the map "look completely different" and hid the trigger circles against
+ * dark rooftops, which he refused too. So the map simply stops where the sharp picture ends.
+ * At 16 one pixel is about two metres on the ground, finer than the waypoint trigger circles
+ * themselves, which is plenty for placing a stop.
  */
-export const MAP_DETAIL_TILE_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-
-export const MAP_DETAIL_FROM_ZOOM = 17;
-export const MAP_DEEP_ZOOM = 19;
+export const MAP_DEEP_ZOOM = MAP_MAX_ZOOM;
