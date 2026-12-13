@@ -1,33 +1,59 @@
-import React from 'react';
-import { TileLayer } from 'react-leaflet';
+import React, { useEffect, useState } from 'react';
+import { TileLayer, useMap } from 'react-leaflet';
 import {
   MAP_TILE_URL,
   MAP_ATTRIBUTION,
   MAP_MAX_NATIVE_ZOOM,
   MAP_DEEP_ZOOM,
+  MAP_DETAIL_TILE_URL,
+  MAP_DETAIL_ATTRIBUTION,
+  MAP_DETAIL_FROM_ZOOM,
 } from '@/lib/mapTiles';
 
 /**
  * The base map for the ADMIN editing screens (waypoint placement, trail points).
  *
- * One single layer, one single look, at every zoom level: the clean light-gray street map
- * with no point-of-interest icons and no colour.
+ * One clean light-gray street map with no point-of-interest icons up to level 16 — the map
+ * the whole app has always shown. From level 17 it hands over to aerial photography, because
+ * the street service has no picture past 16 and enlarging it only produced giant blurry
+ * street names. The aerial picture has no labels and no icons at all, so nothing competes
+ * with the route line, the stop pins and their trigger circles.
  *
- * It used to swap to aerial photography from level 17 up (because the light-gray service
- * has no detail past 16). Enda, 2026-12-13: that swap is what made the map "look completely
- * different" the moment he zoomed in to place a waypoint, and the pale red trigger circles
- * and the blue route line all but vanished against dark rooftops. Consistency matters more
- * than sharpness here, so the street map now simply stays: past level 16 Leaflet enlarges
- * the level-16 picture (softer, never a different map), which is exactly how the screen
- * behaved for the first year of this app.
+ * This is the same map BOR and WAR get — both use this component, so they cannot differ.
  */
+function ZoomWatcher({ onZoom }) {
+  const map = useMap();
+  useEffect(() => {
+    const report = () => onZoom(map.getZoom());
+    report();
+    map.on('zoomend', report);
+    return () => map.off('zoomend', report);
+  }, [map, onZoom]);
+  return null;
+}
+
 export default function BaseTileLayer({ maxZoom = MAP_DEEP_ZOOM }) {
+  const [zoom, setZoom] = useState(0);
+  const showDetail = zoom >= MAP_DETAIL_FROM_ZOOM;
+
   return (
-    <TileLayer
-      url={MAP_TILE_URL}
-      attribution={MAP_ATTRIBUTION}
-      maxZoom={maxZoom}
-      maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
-    />
+    <>
+      <ZoomWatcher onZoom={setZoom} />
+      {showDetail ? (
+        <TileLayer
+          url={MAP_DETAIL_TILE_URL}
+          attribution={MAP_DETAIL_ATTRIBUTION}
+          maxZoom={maxZoom}
+          maxNativeZoom={MAP_DEEP_ZOOM}
+        />
+      ) : (
+        <TileLayer
+          url={MAP_TILE_URL}
+          attribution={MAP_ATTRIBUTION}
+          maxZoom={Math.min(maxZoom, MAP_MAX_NATIVE_ZOOM)}
+          maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
+        />
+      )}
+    </>
   );
 }

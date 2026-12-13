@@ -464,11 +464,11 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
 
   // zoomSnap 0.1 below: Leaflet normally only fits to WHOLE zoom levels, which can leave a
   // location showing up to twice as wide as needed (Enda, 2026-09-20). Fine steps fit it tightly.
-  // maxZoom MAP_DEEP_ZOOM (16, the same ceiling as every other map): the tiles have no
-  // picture past 16, so going deeper only enlarged it into giant blurry street names, and
-  // swapping in aerial photography instead made the map look like a different map and hid
-  // the circles. At 16 one pixel is ~2 m on the ground — finer than the circles themselves —
-  // so a stop still lands on the exact spot while the picture stays sharp.
+  // maxZoom MAP_DEEP_ZOOM (19): a packed location like the old town has to be zoomed right
+  // in for its lanes to separate visually, and a stop dropped on the exact spot. The base map
+  // is the clean street map up to level 16 and aerial photography from 17 (see
+  // BaseTileLayer), so zooming in never enlarges a blurry picture and never changes the map
+  // underneath the route and its circles.
   return (
     <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={MAP_DEEP_ZOOM} className="w-full h-full" style={{ minHeight: '350px' }}>
       <BaseTileLayer maxZoom={MAP_DEEP_ZOOM} />
