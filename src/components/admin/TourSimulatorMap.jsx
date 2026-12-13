@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, Circle, useMap } from 'react-leaflet';
+import { MapContainer, Polyline, Marker, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { calculateBearing, splitTrailRuns } from '@/lib/routeExport';
 import { escapeHtml } from '@/lib/escapeHtml';
-import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM, MAP_MAX_NATIVE_ZOOM } from '@/lib/mapTiles';
+import { MAP_DEEP_ZOOM } from '@/lib/mapTiles';
+import BaseTileLayer from '@/components/map/BaseTileLayer';
 
 const R_EARTH = 6371000;
 
@@ -463,18 +464,14 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
 
   // zoomSnap 0.1 below: Leaflet normally only fits to WHOLE zoom levels, which can leave a
   // location showing up to twice as wide as needed (Enda, 2026-09-20). Fine steps fit it tightly.
-  // maxZoom MAP_MAX_ZOOM: a quay-wall/packed location needs to be zoomed right in for its
-  // walkways to separate visually (Enda, 2026-10-17: WAR1). Without a maxZoom here the map
-  // just goes blank past the tile layer's own limit, which reads as "it doesn't zoom in any
-  // closer" rather than as a choice.
+  // maxZoom MAP_DEEP_ZOOM: a quay-wall/packed location needs to be zoomed right in for its
+  // walkways to separate visually (Enda, 2026-10-17: WAR1), and a waypoint has to be
+  // dropped on the exact spot (Enda, 2026-12-13). Past level 16 the tile layer switches to
+  // aerial imagery — see BaseTileLayer — so zooming right in shows real detail instead of
+  // an enlarged, blurry street map.
   return (
-    <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={MAP_MAX_ZOOM} className="w-full h-full" style={{ minHeight: '350px' }}>
-      <TileLayer
-        url={MAP_TILE_URL}
-        attribution={MAP_ATTRIBUTION}
-        maxZoom={MAP_MAX_ZOOM}
-        maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
-      />
+    <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={MAP_DEEP_ZOOM} className="w-full h-full" style={{ minHeight: '350px' }}>
+      <BaseTileLayer maxZoom={MAP_DEEP_ZOOM} />
       <ManualZoomTracker userZoomedRef={userZoomedRef} />
       <ZoomReporter onZoom={setZoom} />
       <FitBounds trailPath={trailPath} waypoints={waypoints} userZoomedRef={userZoomedRef} framedKeyRef={framedKeyRef} />

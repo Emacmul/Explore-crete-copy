@@ -28,3 +28,19 @@ export const MAP_ATTRIBUTION =
 // ceiling everywhere: the picture is always sharp, never stretched.
 export const MAP_MAX_ZOOM = 16;
 export const MAP_MAX_NATIVE_ZOOM = 16;
+
+/**
+ * Deep zoom (the admin editors: placing waypoints and trail points on the exact spot).
+ *
+ * Past level 16 the light-gray service has nothing left, so there is a choice: stretch the
+ * level-16 picture (giant blurry street names, which is what the owner rightly refused) or
+ * show something that genuinely has detail at that scale. Level 17 and deeper therefore use
+ * Esri's aerial imagery: real rooftops, paths and walls, with no labels and no icons of any
+ * kind, so a marker can be dropped precisely. Level 16 and below stay the clean light-gray
+ * street map, and the customer-facing maps never go past 16 at all.
+ */
+export const MAP_DETAIL_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+export const MAP_DETAIL_FROM_ZOOM = 17;
+export const MAP_DEEP_ZOOM = 19;
