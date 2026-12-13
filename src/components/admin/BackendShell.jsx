@@ -791,7 +791,18 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       .filter(w => !(unrestricted && w.finished && w.approved))
       .map(w => w.clone_of)
   );
-  const cloneableTours = walks.filter(w => !w.clone_of && w.admin_completed && !myClonedMasterIds.has(w.id));
+  // Narrators may only clone an ORIGINAL ENGLISH master marked Admin Completed
+  // (2026-12-13). `!w.clone_of` already keeps every translation clone, another narrator's
+  // clone and any published/historical version out of this list (published versions are not
+  // Walk records at all); the language check makes sure a non-English source can never be
+  // offered. Each master is one Walk record, so it appears exactly once however many
+  // language versions exist. cloneWalkForBackend enforces the same rules server-side.
+  const cloneableTours = walks.filter(w =>
+    !w.clone_of
+    && w.admin_completed
+    && String(w.target_language || 'English').trim().toLowerCase() === 'english'
+    && !myClonedMasterIds.has(w.id)
+  );
   // For each master, the set of languages that already have a finished, published clone
   // — passed to the clone dialog so it can't even be selected there, not just blocked
   // after the fact.
@@ -1008,7 +1019,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           <WalksDashboard walks={walks} />
         ) : view === 'disputes' ? (
           <DisputesManager isSuperAdmin={isSuperAdmin} narrAuth={narrAuth} />
-        ) : view === 'translations' ? (
+        ) : view === 'translations' && isAdmin ? (
           <TranslationsManager authMode={authMode} user={user} />
         ) : view === 'versions' && isAdmin ? (
           <PublishedVersionsPanel callWalkFn={callWalkFn} />

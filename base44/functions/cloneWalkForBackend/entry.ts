@@ -44,9 +44,18 @@ export default async function(req) {
     if (!original) {
       return Response.json({ error: 'Tour not found.' }, { status: 404 });
     }
-    // Only a master may be cloned — never clone a clone.
+    // Only a master may be cloned — never clone a clone. Because every translation clone is
+    // a `clone_of` record, this also rules out cloning another narrator's clone: a clone is
+    // never a valid source for anyone.
     if (original.clone_of) {
       return Response.json({ error: 'This tour is itself a translation — clone the original instead.' }, { status: 400 });
+    }
+    // And the source must be the ORIGINAL ENGLISH master (2026-12-13): the same rule the
+    // narrator's "Clone a tour to translate" list applies, enforced here so it cannot be
+    // bypassed by calling the function directly. Admins keep their existing exemption (they
+    // may clone anything, e.g. to test a tour).
+    if (actor.kind === 'narrator' && String(original.target_language || 'English').trim().toLowerCase() !== 'english') {
+      return Response.json({ error: 'Only the original English tour can be translated.' }, { status: 400 });
     }
 
     // Per Enda: a narrator may only clone a master tour the Admin has explicitly

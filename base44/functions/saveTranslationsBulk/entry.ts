@@ -5,6 +5,9 @@ import { internalError } from '../../shared/internalError.ts';
 // instead of being recorded straight away as a permanent per-key failure. See
 // withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
+// Administrator-only gate for the app's shared interface wording — see
+// shared/interfaceAdminGate.ts (2026-12-13).
+import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 
 // Bulk-upserts many UI-string Translation overrides for ONE language in a single call.
 // Exists for seedUiTranslations' "Auto-translate missing" pass in TranslationsManager.jsx,
@@ -44,31 +47,12 @@ export default async function(req) {
       return Response.json({ error: 'lang and a non-empty entries object are required' }, { status: 400 });
     }
 
-    // --- authorize (identical to saveTranslation) ---
-    let authorizedEmail = null;
-    try {
-      const me = await base44.auth.me();
-      if (me && me.role === 'admin') authorizedEmail = me.email || null;
-    } catch { /* no Base44 session — fall through to the narrator path */ }
-
-    if (!authorizedEmail) {
-      if (!email || !narrToken) {
-        return Response.json({ error: 'Not authorized' }, { status: 403 });
-      }
-      const normalized = String(email).trim().toLowerCase();
-      const matches = await base44.asServiceRole.entities.AppUser.filter({ email: normalized });
-      const u = Array.isArray(matches) ? matches[0] : null;
-      // super_admin accepted, same as saveTranslation (audit N1, 2026-09-23).
-      if (!u || (u.role !== 'narrator' && u.role !== 'admin' && u.role !== 'super_admin')) {
-        return Response.json({ error: 'Not authorized' }, { status: 403 });
-      }
-      const tokenValid = narrToken && u.narr_session_token && String(u.narr_session_token) === String(narrToken)
-        && u.narr_session_expires_at && new Date(u.narr_session_expires_at).getTime() > Date.now();
-      if (!tokenValid) {
-        return Response.json({ error: 'Not authorized' }, { status: 403 });
-      }
-      authorizedEmail = u.email;
+    // --- authorize: Administrator-only, identical to saveTranslation (2026-12-13) ---
+    const editor = await resolveInterfaceEditor(base44, body);
+    if (!editor) {
+      return Response.json({ error: 'Only an Administrator can change the app\'s interface wording.' }, { status: 403 });
     }
+    const authorizedEmail = editor.email;
 
     // --- upsert every (key, lang) pair ---
     const keys = Object.keys(entries).filter(k => typeof entries[k] === 'string' && entries[k].trim());
