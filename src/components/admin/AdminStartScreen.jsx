@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import {
   Footprints, MapPin, Car, ChevronRight, Mic,
   LayoutDashboard, List, Users, Plus, AlertCircle, Volume2,
-  Languages, CheckCircle2, Send, AlertTriangle, AudioLines, Trash2, Loader2, History, LogIn,
+  Languages, CheckCircle2, Send, AlertTriangle, AudioLines, Trash2, Loader2, History, LogIn, Sparkles,
 } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { toast } from '@/components/ui/use-toast';
@@ -202,6 +202,7 @@ export default function AdminStartScreen({
   onManageTranslations,
   onUpdateAudio,
   onManageVersions,
+  onPolishSettings,
   unrestricted = false,
 }) {
   const isNarrator = userRole === 'narrator';
@@ -429,6 +430,13 @@ export default function AdminStartScreen({
             <History className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="text-left min-w-0 whitespace-normal"><p className="font-medium">Published Versions</p><p className="text-xs text-slate-400">Live versions, rollback, withdraw</p></div>
           </Button>
+          {/* Admin-only wording and credit limits for the Claude polish (2026-12-13). */}
+          {onPolishSettings && (
+            <Button variant="outline" onClick={onPolishSettings} className="bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 gap-2 h-auto py-3 justify-start">
+              <Sparkles className="w-5 h-5 text-purple-400 shrink-0" />
+              <div className="text-left min-w-0 whitespace-normal"><p className="font-medium">Polish Settings</p><p className="text-xs text-slate-400">Claude wording, language rules, credit limits</p></div>
+            </Button>
+          )}
         </div>
       </div>
     </div>

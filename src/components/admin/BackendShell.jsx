@@ -15,6 +15,7 @@ import ApiKeysDialog from './ApiKeysDialog';
 import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
 import DisputesManager from './DisputesManager';
 import TranslationsManager from './TranslationsManager';
+import PolishSettingsPanel from './PolishSettingsPanel';
 import UpdateAudioTool from './UpdateAudioTool';
 import PublishedVersionsPanel from './PublishedVersionsPanel';
 import LoginLogPanel from './LoginLogPanel';
@@ -22,7 +23,8 @@ import PublishVersionDialog from './PublishVersionDialog';
 import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCategories';
 import { toast } from '@/components/ui/use-toast';
 import { translateWalkField } from '@/lib/fieldTranslation';
-import { runPolishLoop } from '@/lib/polishApi';
+import { runPolishLoop, polishCall } from '@/lib/polishApi';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { LANGUAGE_CODE_BY_NAME, getGoogleTranslateCode } from '@/lib/i18n';
 
@@ -54,6 +56,9 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // confirms they tested the tour in the real app. Holds
   // { kind: 'clone'|'master', walkId, name, language }.
   const [pendingPublish, setPendingPublish] = useState(null);
+  // The tour review checkpoint before a narrator's hand-off — holds the clone being sent
+  // while the narrator decides whether to mark it reviewed first.
+  const [handOffCheck, setHandOffCheck] = useState(null);
   const [publishingVersion, setPublishingVersion] = useState(false);
 
   // Narr Studio sessions (real narrators, and admins wearing the Narr hat) carry
@@ -592,7 +597,40 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // NOT the Admin's real approve/go-live action (handlePublishClone) — a
   // Narrator hands off to the Admin here, nothing more; going live still needs
   // the Admin's own review and the Update Audio step.
-  const handleHandOffClone = (walkId) => handleToggleFinished(walkId, true);
+  // Tour review checkpoint (2026-12-13, per the polish brief): marking the tour as reviewed
+  // is an EXTRA step that sits before the hand-off, not a replacement for it. So the hand-off
+  // asks the polish record first — if the narrator has already reviewed the tour it goes
+  // straight through as it always did, and if not they are asked once, with the option to go
+  // back and review properly or to send it anyway.
+  const handleHandOffClone = async (walkId) => {
+    const walk = walks.find(w => w.id === walkId);
+    try {
+      const state = await polishCall('state', { walkId });
+      if (state?.row?.tour_reviewed) {
+        await handleToggleFinished(walkId, true);
+        return;
+      }
+    } catch {
+      // A polish record that cannot be read (never polished, older clone, backend hiccup)
+      // must not block the hand-off — fall through to the confirmation below.
+    }
+    setHandOffCheck({ walkId, name: walk?.name || 'this translation' });
+  };
+
+  const confirmHandOff = async (markReviewed) => {
+    if (!handOffCheck) return;
+    const { walkId } = handOffCheck;
+    setHandOffCheck(null);
+    if (markReviewed) {
+      try {
+        await polishCall('set_reviewed', { walkId, reviewed: true, kind: 'tour' });
+      } catch (err) {
+        toast({ variant: 'destructive', title: 'Could not mark it reviewed', description: err?.message || 'Please try again.' });
+        return;
+      }
+    }
+    await handleToggleFinished(walkId, true);
+  };
 
   // Shared by every "about to publish" action below. Per Enda: a tour — a
   // Narrator's clone OR a master tour an Admin builds directly — must NEVER go
@@ -952,6 +990,32 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
 
       {/* The explicit "tested in the real app" gate before any new customer-facing
           version is published — see handlePublishClone/handleTogglePublish above. */}
+      {/* The review checkpoint before the hand-off — see handleHandOffClone above. */}
+      <AlertDialog open={!!handOffCheck} onOpenChange={(open) => !open && setHandOffCheck(null)}>
+        <AlertDialogContent className="bg-slate-800 border-2 border-purple-600 text-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-white">Has this translation been reviewed?</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-300">
+              Reviewing “{handOffCheck?.name}” means opening the tour, checking the polished
+              wording stop by stop and ticking each one as reviewed. Doing that also unlocks
+              the audio tools. Sending it without the review is allowed — the Admin can still
+              send it back.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="bg-slate-700 border-slate-600 text-white hover:bg-slate-600 hover:text-white">
+              Not yet — take me back
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmHandOff(false); }} className="bg-slate-600 hover:bg-slate-500 text-white">
+              Send without review
+            </AlertDialogAction>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmHandOff(true); }} className="bg-purple-600 hover:bg-purple-700 text-white">
+              Mark reviewed &amp; send
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <PublishVersionDialog
         open={!!pendingPublish}
         tourName={pendingPublish?.name || ''}
@@ -1064,6 +1128,10 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           <DisputesManager isSuperAdmin={isSuperAdmin} narrAuth={narrAuth} />
         ) : view === 'translations' && isAdmin ? (
           <TranslationsManager authMode={authMode} user={user} />
+        ) : view === 'polishSettings' && isAdmin ? (
+          // Admin-only, like the wording it edits: a narrator polishes and reviews, but the
+          // instruction Claude follows and the credit allowance are an administrator's call.
+          <PolishSettingsPanel />
         ) : view === 'versions' && isAdmin ? (
           <PublishedVersionsPanel callWalkFn={callWalkFn} />
         ) : view === 'updateAudio' && isAdmin ? (
@@ -1136,6 +1204,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             onManageTranslations={() => setView('translations')}
             onUpdateAudio={() => setView('updateAudio')}
             onManageVersions={() => setView('versions')}
+            onPolishSettings={isAdmin ? () => setView('polishSettings') : undefined}
             onManageWalks={() => setView('walks')}
             onCloneTour={handleCloneTour}
             onPublishClone={handlePublishClone}
