@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
-import { pickNarratorReadableWalk } from '../../shared/narratorWalkFields.ts';
+import { pickNarratorReadableWalk, pickNarratorMasterSummary } from '../../shared/narratorWalkFields.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
 // see withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
@@ -68,31 +68,10 @@ export default async function(req) {
     const masters = all
       .filter((w) => !w.clone_of)
       .map((w) => ({
-        id: w.id,
-        code: w.code,
-        name: w.name,
-        tour_category: w.tour_category,
-        region: w.region,
-        // Without this, a narrator's own "Clone a tour to translate" list
-        // (cloneableTours in BackendShell.jsx, which filters on this field) would
-        // always come back empty — every master tour would look un-clonable to
-        // every real narrator, even one an Admin has genuinely marked ready. An
-        // admin-wearing-the-Narr-hat session never hit this bug, since it takes
-        // the `actor.kind === 'admin'` branch above and gets the full,
-        // unredacted `all` list instead.
-        admin_completed: w.admin_completed,
-        // The English text a narrator translates stays visible to them: the two General-tab
-        // boxes (About this walk / Before You Set Off) and the four spoken system messages of
-        // a walkabout/driveabout are shown read-only beside her translation (per the Hebrew
-        // narrator's request, 2026-11-12). Without them the reference panels were found but
-        // empty — "No English text is stored for this field." All six are customer-facing
-        // text, never route or admin data, so nothing sensitive is added here.
-        description: w.description,
-        safety_notes: w.safety_notes,
-        off_route_text: w.off_route_text,
-        gps_no_signal_text: w.gps_no_signal_text,
-        gps_low_accuracy_text: w.gps_low_accuracy_text,
-        speed_hint_text: w.speed_hint_text,
+        // One shared projection (narratorWalkFields.ts), so the narrator's master view can
+        // never drift from the rest of the narrator read rules. It states each master's own
+        // narration language explicitly — see pickNarratorMasterSummary.
+        ...pickNarratorMasterSummary(w),
         ...(ownWalkingMasterIds.has(w.id) ? { waypoints: (w.waypoints || []).map(wp => ({ name: wp.name || '', description: wp.description || '' })) } : {}),
       }));
 

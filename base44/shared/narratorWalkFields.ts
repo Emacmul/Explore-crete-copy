@@ -95,6 +95,42 @@ export const NARRATOR_WAYPOINT_READ_FIELDS = [
   'image_captions',
 ];
 
+// What a narrator may see of a MASTER tour in their "Clone a tour to translate" list.
+// Kept here beside the other narrator projections so the two can never drift apart.
+//
+// `target_language` is the tour's OWN narration language, stated by the server so the list
+// never has to infer it (2026-12-13): before this, the field never reached a narrator at
+// all, so every master looked English and a non-English source could be offered for
+// cloning. An original tour is an English master by the app's own model — English is always
+// the master, and a translation is always a clone (clone_of set), never a master — so a
+// stored target_language on a master means that record is NOT an English master and is
+// passed through as-is. It is a language label only: no route, pricing, publish or admin
+// data is added here.
+export function pickNarratorMasterSummary(walk: any) {
+  return {
+    id: walk.id,
+    code: walk.code,
+    name: walk.name,
+    tour_category: walk.tour_category,
+    region: walk.region,
+    // Without admin_completed the narrator's cloning list would always come back empty —
+    // every master would look un-clonable even when an Admin has genuinely marked it ready.
+    admin_completed: walk.admin_completed,
+    target_language: String(walk.target_language || 'English').trim(),
+    // The English text a narrator translates stays visible to them: the two General-tab
+    // boxes (About this walk / Before You Set Off) and the four spoken system messages of a
+    // walkabout/driveabout are shown read-only beside her translation (per the Hebrew
+    // narrator's request, 2026-11-12). All six are customer-facing text, never route or
+    // admin data.
+    description: walk.description,
+    safety_notes: walk.safety_notes,
+    off_route_text: walk.off_route_text,
+    gps_no_signal_text: walk.gps_no_signal_text,
+    gps_low_accuracy_text: walk.gps_low_accuracy_text,
+    speed_hint_text: walk.speed_hint_text,
+  };
+}
+
 // Trims one full Walk record (as stored) down to exactly what a narrator's
 // own clone may send back to their browser. Only ever call this for a clone
 // that's actually theirs — it doesn't check ownership itself, that's

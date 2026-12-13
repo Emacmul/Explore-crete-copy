@@ -797,10 +797,15 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // Walk records at all); the language check makes sure a non-English source can never be
   // offered. Each master is one Walk record, so it appears exactly once however many
   // language versions exist. cloneWalkForBackend enforces the same rules server-side.
+  //
+  // The language must be EXPLICITLY English: getWalksForBackend now states each master's own
+  // narration language (an original tour is English by the app's model; anything carrying a
+  // different language is passed through as that language). A missing or unrecognised
+  // language is NOT treated as English here — such a record is simply not offered.
   const cloneableTours = walks.filter(w =>
     !w.clone_of
     && w.admin_completed
-    && String(w.target_language || 'English').trim().toLowerCase() === 'english'
+    && String(w.target_language || '').trim().toLowerCase() === 'english'
     && !myClonedMasterIds.has(w.id)
   );
   // For each master, the set of languages that already have a finished, published clone
