@@ -49,20 +49,22 @@ function CenterOnFirstFix({ position }) {
  * bearings is exactly the low-signal moment a network-only map would fail. A DriveAbout
  * also gets the tour's route line (same styling as WalkDetailMap) so "where am I relative
  * to the road" is answerable at a glance, plus a live position marker with its accuracy
- * circle. A WalkAbout does NOT get the line — see showRouteLine below.
+ * circle. Whether the line is drawn at all is the tour's own "Show route line to
+ * customers" switch — see showRouteLine below.
  * currentPos/gpsAccuracy arrive as props from the player's own GPS watch (which stays
  * running while paused), so no second watcher is spawned here.
  */
 export default function DrivingPlayerMapModal({ walk, currentPos, gpsAccuracy, focusPoint, onClose, t }) {
   const trailPath = walk?.trail_path || [];
-  // Per Enda (2026-12-13): a WalkAbout is done stop by stop — nobody walks the recorded
-  // track itself, and on the ground that track cuts across buildings and closes gaps where
-  // the phone's GPS drifted, so on screen it reads as a badly drawn route rather than a
-  // guide. It is therefore not drawn on a WalkAbout's customer map at all; the street map
-  // and the position dot carry "where am I" on their own. Walks/Hikes and DriveAbouts keep
-  // their line, because there the line IS the route you follow. The admin editors keep it
-  // too — that line is the surface waypoints are placed on.
-  const showRouteLine = walk?.tour_category !== 'WBT';
+  // Per Enda (2026-12-13): whether the customer's map draws the recorded route line is now
+  // a per-tour choice — the "Show route line to customers" switch on the tour's General tab
+  // (Walk.show_route_line). On for every tour by default, because a Walk/Hike is followed by
+  // its line and a DriveAbout's line is the road. Turned off for a tour whose recorded track
+  // is not a route anyone walks (a WalkAbout done stop by stop, where the GPS track cuts
+  // across buildings and closes gaps, reading as a badly drawn route) — the customer then
+  // gets the street map and the position dot only. The admin/narrator editors are not
+  // affected by this flag; there the line is what waypoints are placed on.
+  const showRouteLine = walk?.show_route_line !== false;
   // With no live fix (GPS lost, or the tour stopped), focusPoint is the last stop the
   // driver actually reached — the map opens there rather than jumping back to the tour's
   // very start, which is what made "where was I?" unanswerable before.

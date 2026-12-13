@@ -180,6 +180,11 @@
       "description": "Safety information and required equipment for this walk",
       "type": "string"
     },
+    "show_route_line": {
+      "default": true,
+      "description": "Whole-tour display choice, set by an Admin on the General tab: whether the CUSTOMER's map draws this tour's recorded route line. On by default, because a Walk/Hike is followed by its line and a DriveAbout's line is the road. Turned OFF for a tour whose recorded track is not a route anyone walks \u2014 a WalkAbout done stop by stop, where the track (recorded by a GPS watch) cuts across buildings and closes gaps where the signal drifted, so on screen it reads as a badly drawn route; the customer then gets the street map and their own position dot only. Read LIVE from the tour's MASTER record at serve time (getWalkCatalog), never from the immutable published snapshot, so flipping it needs no republish and applies to every narration language of the tour at once. It never affects the Admin/Narrator editors, where the line is the surface waypoints are placed on.",
+      "type": "boolean"
+    },
     "off_route_text": {
       "description": "System voice message spoken when the customer strays off the recorded route, in this tour's own language. Defaults to the English original; translated/edited per clone same as description/safety_notes. Only meaningful for a driving_audio_tour.",
       "type": "string"

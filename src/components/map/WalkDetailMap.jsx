@@ -103,7 +103,10 @@ export default function WalkDetailMap({ walk, followGps = false, lastReachedInde
 
       <FitBoundsToTrail trailPath={trailPath} waypoints={waypoints} />
 
-      {splitTrailRuns(trailPath, walk.trail_breaks).map((run, ri) => run.length > 1 && (
+      {/* The recorded route line, unless this tour's "Show route line to customers"
+          switch is off (Walk.show_route_line, set on the General tab — see
+          DrivingPlayerMapModal for the full reasoning). Absent means shown. */}
+      {walk.show_route_line !== false && splitTrailRuns(trailPath, walk.trail_breaks).map((run, ri) => run.length > 1 && (
         <Polyline
           key={`run-${ri}`}
           positions={run}

@@ -503,6 +503,15 @@ export default async function(req) {
       // the preview's own working record (admin branch) — always live, never the snapshot.
       out.is_sample_walk = out.is_sample_walk ?? (out._active_lang === 'English' ? (metaOriginal?.is_sample_walk === true) : false);
 
+      // Whether the CUSTOMER's map draws the recorded route line (2026-12-13) — a
+      // whole-tour display choice made on the General tab, exactly like is_sample_walk
+      // above: read LIVE from the tour's own MASTER record, never from the immutable
+      // published snapshot, and identical for every narration language of the tour. So an
+      // admin can hide or restore the line without republishing, and a clone can never
+      // disagree with its master. Absent (every record written before this field existed)
+      // means shown — which is what every Walk/Hike and DriveAbout wants anyway.
+      out.show_route_line = (metaOriginal?.show_route_line ?? out.show_route_line) !== false;
+
       // Per Enda (follow-up 180): the map "icon"/marker for a walk must sit at WP1 (the
       // walk's own first waypoint), not at the free-typed/auto-derived start_lat/start_lng.
       // Those two fields can drift out of sync with the real route — handleRetryRouting
