@@ -1339,6 +1339,17 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
       setDistTraveled(segBoundary);
       const boundaryPos = posAtDistance(pathData.segments, pathData.total, segBoundary);
       if (boundaryPos) { setCurrentPos(boundaryPos); prevPosRef.current = boundaryPos; lastHeadingPosRef.current = boundaryPos; }
+      // Per Enda's report (2026-12-13): a segment test ended with the car stopped but the
+      // narration still talking — the run's own boundary only ever stopped the tick
+      // interval, never the <audio> element, and anything already queued behind the
+      // current clip (a stop passed while a clip was still playing) went on playing too.
+      // A test is over the moment its boundary is reached, so the voice stops with it.
+      // audioPausedRef stays false deliberately: this is a finished test, not a pause, so
+      // Start must never pick this clip back up mid-sentence.
+      audioQueueRef.current = [];
+      activeAudioWpIndexRef.current = null;
+      audioPausedRef.current = false;
+      if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
       setIsPlaying(false);
       if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
       setTourComplete(true);
