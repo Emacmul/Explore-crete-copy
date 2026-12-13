@@ -237,6 +237,7 @@ async function loadInstruction(base44: any, language: string) {
       max_credits: Number(settingsRow?.max_credits ?? DEFAULT_SETTINGS.max_credits),
       credits_per_call: Number(settingsRow?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call),
       retry_limit: Number(settingsRow?.retry_limit ?? DEFAULT_SETTINGS.retry_limit),
+      polish_enabled: settingsRow?.polish_enabled === true,
     },
   };
 }
@@ -245,6 +246,19 @@ async function loadRow(base44: any, walkId: string) {
   const rows = await base44.asServiceRole.entities.TranslationPolish.filter({ walk_id: walkId });
   const list = Array.isArray(rows) ? rows : (rows?.items || []);
   return list[0] || null;
+}
+
+// The master on/off switch for the whole feature (2026-12-13), read from the current
+// 'settings' row. Absent, or no settings row at all, means OFF — so a missing row can
+// never start spending. Checked on the SERVER immediately before every Claude call, so
+// neither the automatic polish after cloning nor a leftover "Polish again" can spend a
+// credit while it is off. Everything built for the polish stays in place: flipping the
+// switch back on restores the old behaviour exactly.
+async function polishSwitchedOn(base44: any) {
+  const rows = await base44.asServiceRole.entities.PolishInstruction.filter({ scope: 'settings' });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  const current = list.find((r: any) => r.is_current !== false) || null;
+  return current?.polish_enabled === true;
 }
 
 // --- the Claude call --------------------------------------------------------------
@@ -585,11 +599,18 @@ export default async function(req) {
         row.max_credits = Number(body?.max_credits ?? DEFAULT_SETTINGS.max_credits);
         row.credits_per_call = Number(body?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call);
         row.retry_limit = Number(body?.retry_limit ?? DEFAULT_SETTINGS.retry_limit);
+        row.polish_enabled = body?.polish_enabled === true;
       } else {
         row.text = String(body?.text ?? '');
       }
       const saved = await base44.asServiceRole.entities.PolishInstruction.create(row);
       return Response.json({ ok: true, row: saved });
+    }
+
+    // The switch's own state, readable by anyone signed in (narrators need it to know
+    // whether the "Polish again" button applies), and costing nothing.
+    if (action === 'polish_switch') {
+      return Response.json({ ok: true, enabled: await polishSwitchedOn(base44) });
     }
 
     // --- everything else needs the tour --------------------------------------------
@@ -659,6 +680,12 @@ export default async function(req) {
 
     // --- estimate -------------------------------------------------------------------
     if (action === 'estimate' || action === 'start') {
+      // Refused before the job is created, so a switched-off polish spends nothing even if
+      // a button or an old page still offers it. 'estimate' is allowed through: it only
+      // counts texts and never calls Claude.
+      if (action === 'start' && !(await polishSwitchedOn(base44))) {
+        throw new UserFacingError('The Claude polish is switched off in Polish Settings, so nothing was polished and nothing was spent.');
+      }
       if (clone.finished === true) {
         throw new UserFacingError('This translation has been handed to the Admin. It can only be polished again once an Admin unlocks it.');
       }
@@ -787,6 +814,11 @@ export default async function(req) {
 
     // --- run one batch ---------------------------------------------------------------
     if (action === 'run') {
+      // The last gate before a Claude call: a job left 'running' from before the switch was
+      // turned off stops here, quietly, instead of continuing to spend.
+      if (!(await polishSwitchedOn(base44))) {
+        return Response.json({ ok: true, disabled: true, finished: true, row });
+      }
       if (!row) return Response.json({ error: 'Nothing is being polished.' }, { status: 400 });
       if (row.status !== 'running') {
         return Response.json({ ok: true, row, finished: true });

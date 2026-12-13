@@ -23,7 +23,7 @@ import PublishVersionDialog from './PublishVersionDialog';
 import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCategories';
 import { toast } from '@/components/ui/use-toast';
 import { translateWalkField } from '@/lib/fieldTranslation';
-import { runPolishLoop, polishCall } from '@/lib/polishApi';
+import { runPolishLoop, polishCall, isPolishEnabled } from '@/lib/polishApi';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { LANGUAGE_CODE_BY_NAME, getGoogleTranslateCode } from '@/lib/i18n';
@@ -521,39 +521,45 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         // goes through the polish automatically — no export, no import, no button. It runs
         // without asking, and its estimated credits are reported afterwards (a manual
         // "Polish again" asks first — see PolishRunDialog).
-        setCloneProgress('Polishing with Claude…');
-        try {
-          const last = await runPolishLoop(saved.id, (res) => {
-            const p = res?.progress;
-            if (p) setCloneProgress(`Polishing — ${p.polished} of ${p.total} texts…`);
-          });
-          const row = last?.row;
-          if (row) {
-            toast({
-              title: 'Polish complete',
-              description: `${row.texts_polished || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''} · about ${row.estimated_credits || 0} credits (estimate).${row.status === 'paused_cap' ? ' The credit allowance was reached — carry on from the Polish tab.' : ''}`,
+        // Everything from here is behind the Polish Settings switch (2026-12-13). While it
+        // is off, a new clone costs nothing beyond the translation itself — no Claude call
+        // is made at all. The server enforces the same switch, so this is only what the
+        // narrator is shown.
+        if (await isPolishEnabled()) {
+          setCloneProgress('Polishing with Claude…');
+          try {
+            const last = await runPolishLoop(saved.id, (res) => {
+              const p = res?.progress;
+              if (p) setCloneProgress(`Polishing — ${p.polished} of ${p.total} texts…`);
             });
-          }
-          if (last?.protectionUnavailable) {
+            const row = last?.row;
+            if (row) {
+              toast({
+                title: 'Polish complete',
+                description: `${row.texts_polished || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''} · about ${row.estimated_credits || 0} credits (estimate).${row.status === 'paused_cap' ? ' The credit allowance was reached — carry on from the Polish tab.' : ''}`,
+              });
+            }
+            if (last?.protectionUnavailable) {
+              toast({
+                variant: 'destructive',
+                title: 'Terminology protection did not run',
+                description: 'The pronunciation dictionary could not be read, so protected words were not checked. Check them by hand, or polish again once the dictionary is reachable.',
+              });
+            }
+          } catch (err) {
             toast({
               variant: 'destructive',
-              title: 'Terminology protection did not run',
-              description: 'The pronunciation dictionary could not be read, so protected words were not checked. Check them by hand, or polish again once the dictionary is reachable.',
+              title: 'The polish did not run',
+              description: `${err?.message || 'Please try again.'} The translation itself is saved — open the tour's “Polish & review” tab to run it.`,
             });
           }
-        } catch (err) {
-          toast({
-            variant: 'destructive',
-            title: 'The polish did not run',
-            description: `${err?.message || 'Please try again.'} The translation itself is saved — open the tour's “Polish & review” tab to run it.`,
-          });
+          // The polished texts were written server-side, so the editor must be handed the
+          // stored tour rather than the pre-polish copy it is still holding.
+          const refreshed = await callWalkFn('getWalksForBackend', {});
+          const list = refreshed.walks || [];
+          setWalks(list);
+          saved = list.find((w) => w.id === saved.id) || saved;
         }
-        // The polished texts were written server-side, so the editor must be handed the
-        // stored tour rather than the pre-polish copy it is still holding.
-        const refreshed = await callWalkFn('getWalksForBackend', {});
-        const list = refreshed.walks || [];
-        setWalks(list);
-        saved = list.find((w) => w.id === saved.id) || saved;
       }
       return saved;
     } catch (err) {

@@ -124,6 +124,9 @@ export const DEFAULT_FALLBACK_RULES =
 // Claude Sonnet costs more, so the rate is editable and every figure the app shows is
 // labelled an estimate.
 export const DEFAULT_SETTINGS = {
+  // Off by default (2026-12-13): the polish is kept whole but spends nothing until an
+  // admin turns it back on in Polish Settings. A missing settings row reads as OFF.
+  polish_enabled: false,
   max_credits: 100,
   credits_per_call: 1,
   retry_limit: 2,

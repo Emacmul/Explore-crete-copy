@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, Save, RotateCcw, History } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
@@ -30,7 +31,7 @@ export default function PolishSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [data, setData] = useState(null);
   const [text, setText] = useState('');
-  const [limits, setLimits] = useState({ max_credits: 100, credits_per_call: 1, retry_limit: 2 });
+  const [limits, setLimits] = useState({ polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2 });
   const [history, setHistory] = useState([]);
 
   const load = async (lang = language) => {
@@ -38,7 +39,7 @@ export default function PolishSettingsPanel() {
     try {
       const res = await polishCall('settings_get', { language: lang });
       setData(res);
-      setLimits(res.settings || { max_credits: 100, credits_per_call: 1, retry_limit: 2 });
+      setLimits(res.settings || { polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2 });
       if (section === 'general') setText(res.general || res.defaults.general);
       else if (section === 'rules') setText(res.rules || res.defaults.rules);
       else if (section === 'notes') setText(res.notes || '');
@@ -52,6 +53,26 @@ export default function PolishSettingsPanel() {
   };
 
   useEffect(() => { load(language); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [section, language]);
+
+  // The master switch (2026-12-13). Saved through the same settings row as the limits, so
+  // it keeps its own version history, and enforced on the server before any Claude call.
+  const togglePolish = async (next) => {
+    setSaving(true);
+    try {
+      await polishCall('settings_save', { scope: 'settings', ...limits, polish_enabled: next });
+      setLimits({ ...limits, polish_enabled: next });
+      toast({
+        title: next ? 'Claude polish switched on' : 'Claude polish switched off',
+        description: next
+          ? 'The automatic polish after cloning and the “Polish again” buttons are back.'
+          : 'No Claude call is made anywhere — cloning and translating now costs nothing extra.',
+      });
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Could not save the switch', description: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async (restoreDefault = false) => {
     setSaving(true);
@@ -100,6 +121,25 @@ export default function PolishSettingsPanel() {
           What Claude is told when it polishes a translation, per language, plus the credit
           allowance for one polishing operation. Changes apply to future polishes only.
         </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-white font-semibold">
+            Claude polish is {limits.polish_enabled === true ? 'on' : 'off'}
+          </h3>
+          <p className="text-sm text-slate-400 mt-1 max-w-2xl">
+            While it is off, no Claude call is made anywhere: a new clone is only translated, and
+            “Polish again” is refused by the server before anything is spent. Everything built for the
+            polish is kept, so switching it back on restores the automatic step after cloning and the
+            buttons exactly as they were. Word export and import are not affected either way.
+          </p>
+        </div>
+        <Switch
+          checked={limits.polish_enabled === true}
+          onCheckedChange={togglePolish}
+          disabled={saving}
+        />
       </div>
 
       <div className="flex flex-wrap gap-2">

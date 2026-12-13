@@ -18,6 +18,19 @@ export async function polishCall(action, payload = {}) {
   return data;
 }
 
+// Whether the Claude polish is switched on in Polish Settings (2026-12-13). Anything other
+// than an explicit "on" — including a failed check — counts as off, so a hiccup can never
+// let a credit be spent. The server enforces the same switch, so this only decides what the
+// narrator sees.
+export async function isPolishEnabled() {
+  try {
+    const res = await polishCall('polish_switch');
+    return res?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 // Runs the job to the end (or until it is paused by the credit allowance), reporting
 // progress after every batch. Returns the last response, so the caller can show the
 // summary and the credits used.

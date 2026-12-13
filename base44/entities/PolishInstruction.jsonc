@@ -16,7 +16,7 @@
         "pink",
         "gray"
       ],
-      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; settings = the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
+      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; settings = the on/off switch, the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
     },
     "language": {
       "type": "string",
@@ -39,6 +39,11 @@
       "type": "boolean",
       "default": false,
       "description": "True when this row is the app's built-in default wording (the one supplied with the feature), so 'Restore original' can point at it rather than inventing text."
+    },
+    "polish_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Scope 'settings' only, and the master switch for the whole feature (2026-12-13). While false \u2014 the default \u2014 no Claude call is made anywhere: the automatic polish after 'Clone and translate' does not run and 'Polish again' is refused by the server before any credit is spent. Everything built for the polish is kept intact, so turning this back on in Polish Settings restores the automatic step and the buttons exactly as they were. Absent (or no settings row at all) is treated as OFF, so a missing row can never start spending."
     },
     "max_credits": {
       "type": "number",

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, Loader2 } from 'lucide-react';
 import PolishTextField from './PolishTextField';
 import PolishRunDialog from './PolishRunDialog';
-import { polishCall, polishKeyLabel } from '@/lib/polishApi';
+import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
 
 // The narrator's review surface for one translated tour (2026-12-13).
 //
@@ -29,6 +29,10 @@ const TOUR_TEXTS = [
 export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, isAdmin = false, disabled = false }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The Polish Settings switch (2026-12-13). While it is off the polish controls are hidden
+  // and the review screen carries on working: reviewing, undo and unlock cost nothing.
+  const [polishEnabled, setPolishEnabled] = useState(false);
+  useEffect(() => { isPolishEnabled().then(setPolishEnabled); }, []);
 
   const row = polishRow;
   const reviewed = row?.tour_reviewed === true;
@@ -81,17 +85,25 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
                 {row.pending.length} text{row.pending.length === 1 ? '' : 's'} still waiting — carry on where it stopped.
               </p>
             )}
+            {!polishEnabled && (
+              <p className="text-xs text-slate-500 mt-1">
+                Claude polish is switched off in Polish Settings — nothing is being spent. Reviewing and editing
+                below work exactly as they did.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              onClick={() => setDialogOpen(true)}
-              disabled={busy || disabled || reviewed || walk.finished}
-              className="bg-purple-600 hover:bg-purple-700 gap-2"
-            >
-              {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {running || paused ? 'Carry on polishing' : 'Polish again'}
-            </Button>
+            {polishEnabled && (
+              <Button
+                size="sm"
+                onClick={() => setDialogOpen(true)}
+                disabled={busy || disabled || reviewed || walk.finished}
+                className="bg-purple-600 hover:bg-purple-700 gap-2"
+              >
+                {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {running || paused ? 'Carry on polishing' : 'Polish again'}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
