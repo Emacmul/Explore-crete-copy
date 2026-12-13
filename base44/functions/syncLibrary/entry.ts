@@ -7,6 +7,9 @@ import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 // Same live commerce source and family+language entitlement rule as the online catalogue —
 // see tourCommerce.ts (2026-12-13).
 import { commerceFromRecord, purchaseCoversLanguage } from '../../shared/tourCommerce.ts';
+// Same permanent product register as the online catalogue, so My Library and offline
+// downloads resolve a historical product id identically — see productRegister.ts.
+import { loadProductRegister, resolvePurchaseAssociations } from '../../shared/productRegister.ts';
 
 Deno.serve(async (req) => {
   try {
@@ -72,7 +75,13 @@ Deno.serve(async (req) => {
     // which could only ever return an empty set — and needed the WooCommerce API
     // credentials (WC_CONSUMER_KEY/SECRET) to do it.
     const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: gateEmail });
-    const eligiblePurchases = purchases.filter(purchaseGrantsAccess);
+    // Resolved through the permanent product register exactly as the online catalogue does
+    // (2026-12-13): a payment through a historical product id still names its original
+    // family and language, and a row with no language never covers the whole family.
+    const eligiblePurchases = resolvePurchaseAssociations(
+      purchases.filter(purchaseGrantsAccess),
+      await loadProductRegister(base44),
+    );
     const ownedProductIds = new Set(eligiblePurchases.map(p => p.creem_product_id).filter(Boolean));
     // A manual admin gift is FAMILY-WIDE: it was given for the whole tour, so it covers
     // every published narration language (per-language products, 2026-12-04).

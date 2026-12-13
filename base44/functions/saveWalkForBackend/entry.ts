@@ -31,6 +31,9 @@ import { waypointKey, propagateWaypointImages } from '../../shared/waypointImage
 // Permanent waypoint identities (Enda, 2026-12-12) — the text export/import matches stops
 // by waypoint_uid alone, so every save has to keep them intact. See preserveWaypointUids.
 import { preserveWaypointUids } from '../../shared/tourTextFields.ts';
+// Permanent CREEM product association register (2026-12-13) — an id keeps its original tour
+// family, language and environment for good; see shared/productRegister.ts.
+import { findAssociation, loadProductRegister, syncProductAssociations } from '../../shared/productRegister.ts';
 
 // NOTE (2026-09-25): this function's DEPLOYMENT is wedged — four re-saves across two
 // days never reached the deployed endpoint, which still runs pre-lock code. The
@@ -164,6 +167,31 @@ export default async function(req) {
           error: `That CREEM product is already assigned to ${label}. Each language of a tour needs its own product.`,
         }, { status: 400 });
       }
+
+      // Permanent product association register (2026-12-13): an id keeps its ORIGINAL tour
+      // family, language and CREEM environment for good — even after it is replaced, removed
+      // or its tour is deleted. Otherwise a retired id could be attached to another tour,
+      // and its old checkout link (still live at CREEM) would then sell the wrong narration.
+      // Re-assigning an id back to its own original family/language/environment is allowed.
+      const registered = findAssociation(await loadProductRegister(base44), wanted);
+      const current = (registered && id)
+        ? await base44.asServiceRole.entities.Walk.get(String(id)).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+        : null;
+      // A missing record is left to the normal 404 below rather than being reported here.
+      if (registered && (!id || current)) {
+        const familyId = current ? (current.clone_of || current.id) : null;
+        const language = (typeof patch.target_language === 'string' ? patch.target_language : current?.target_language) || 'English';
+        const environment = (typeof patch.checkout_environment === 'string' ? patch.checkout_environment : current?.checkout_environment) || 'test';
+        const sameFamily = !!familyId && String(registered.family_id) === String(familyId);
+        const sameLanguage = String(registered.language || '').trim().toLowerCase() === String(language).trim().toLowerCase();
+        const sameEnvironment = (registered.environment === 'live') === (environment === 'live');
+        if (!(sameFamily && sameLanguage && sameEnvironment)) {
+          const retiredNote = registered.status === 'retired' ? ' and has since been retired' : '';
+          return Response.json({
+            error: `That CREEM product was permanently registered to another tour${registered.language ? ` (${registered.language})` : ''}${retiredNote}. Its old checkout link can still take payments, so it can never be reused for a different tour, language or environment — create a new CREEM product instead.`,
+          }, { status: 400 });
+        }
+      }
     }
 
     // --- Admin: unrestricted, matches today's direct-SDK behaviour ---
@@ -267,6 +295,16 @@ export default async function(req) {
         }
         const saved = await base44.asServiceRole.entities.Walk.update(String(id), patch);
 
+        // Keep the permanent product register in step: the product this tour carries now is
+        // registered, and one it no longer carries is RETIRED (never deleted) so payments
+        // through its old checkout link still resolve to this family and language.
+        // Best-effort — a register problem must never block the tour save itself.
+        try {
+          await syncProductAssociations(base44, existingBeforeSave, saved);
+        } catch (registerError) {
+          console.error('CREEM product register update failed (tour save unaffected):', registerError);
+        }
+
         // Image propagation (2026-10-12, see waypointImagesKey above): on every admin
         // save of a MASTER tour, push any waypoint images it carries into every clone
         // of it — in-progress or finished — so photos gathered after narrators started
@@ -334,6 +372,11 @@ export default async function(req) {
         }
       }
       const saved = await base44.asServiceRole.entities.Walk.create(createPatch);
+      try {
+        await syncProductAssociations(base44, null, saved);
+      } catch (registerError) {
+        console.error('CREEM product register update failed (tour create unaffected):', registerError);
+      }
       return Response.json({ ok: true, walk: saved });
     }
 

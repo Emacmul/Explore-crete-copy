@@ -59,8 +59,12 @@ export function commerceFromRecord(record: any, englishFallback: any = null) {
 // A purchase row records the family id and the language bought (purchaseRecorder.ts). That
 // pair is the entitlement — deliberately NOT "does its product id equal the language's
 // current product id", which would revoke a customer's access the moment a CREEM product is
-// replaced. Rows written before per-language products have no language and are treated as
-// covering every published language of their family; unresolved rows (no family recorded)
+// replaced. A purchase that names NO language covers no language at all (2026-12-13): it
+// used to fall back to the whole family, so any defect in what a payment recorded could
+// unlock every narration of the tour. Such a row is resolved from the permanent product
+// association register BEFORE this check (productRegister.ts
+// resolvePurchaseAssociations), so a payment through a historical product id still grants
+// exactly the language that id was registered for. Unresolved rows (no family recorded)
 // fall back to matching the product id this language is sold under.
 //
 // Sandbox, refunded and revoked rows never count (purchaseGrantsAccess). Nothing here can
@@ -76,8 +80,11 @@ export function purchaseCoversLanguage(
     // A manual admin gift was given for the whole tour, every published language.
     if (purchase.processor === 'manual') return true;
     const bought = String(purchase.language || '').trim().toLowerCase();
-    // Rows recorded before per-language products: whole family, as they always have been.
-    if (!bought) return true;
+    // No language recorded: covers NOTHING here (2026-12-13). The old family-wide fallback
+    // is gone — a payment that names no language is instead resolved from its product
+    // association before this check, so it grants exactly the language it was registered
+    // for and never a sibling.
+    if (!bought) return false;
     return bought === String(language).trim().toLowerCase();
   }
 

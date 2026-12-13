@@ -12,6 +12,10 @@ import { purchaseGrantsAccess } from '../../shared/purchaseEnvironment.ts';
 // Commerce is live metadata from each language's working record; ownership is family +
 // language — see tourCommerce.ts for the full reasoning (2026-12-13).
 import { commerceFromRecord, purchaseCoversLanguage } from '../../shared/tourCommerce.ts';
+// Permanent CREEM product register: resolves a payment made through a product id that has
+// since been replaced (or whose tour was deleted) back to the family + language that id was
+// registered for — see productRegister.ts (2026-12-13).
+import { loadProductRegister, resolvePurchaseAssociations } from '../../shared/productRegister.ts';
 
 // Anonymous-visitor write amplification (2026-11-04 review): this endpoint is reachable
 // without login and runs with the service role, so an unconditional DebugCatalogLog write
@@ -192,7 +196,14 @@ export default async function(req) {
       // but must not count as owned, or a refunded customer would keep the protected fields
       // below. Records from before that field existed have no status and are treated as active.
       const purchases = await base44.asServiceRole.entities.Purchase.filter({ buyer_email: email });
-      usablePurchases = purchases.filter(purchaseGrantsAccess);
+      // Resolve through the permanent product register FIRST: a purchase recorded against a
+      // historical product id (or one missing its language) then names exactly the family
+      // and language that id was registered for. A row that still names no language covers
+      // nothing — it can never fall back to the whole family (2026-12-13).
+      usablePurchases = resolvePurchaseAssociations(
+        purchases.filter(purchaseGrantsAccess),
+        await loadProductRegister(base44),
+      );
       ownedSet = new Set(usablePurchases.map(p => p.creem_product_id).filter(Boolean));
       giftedFamilyIds = new Set(usablePurchases.filter(p => p.processor === 'manual').map(p => p.walk_id).filter(Boolean));
     }

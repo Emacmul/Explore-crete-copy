@@ -2249,6 +2249,11 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 <div>
                   <Label className="text-slate-400 text-xs mb-1.5 block">Creem Product ID</Label>
                   <Input value={form.creem_product_id || ''} onChange={e => set('creem_product_id', e.target.value)} placeholder="e.g. prod_abc123" className="bg-slate-700 border-slate-600 text-white font-mono" />
+                  {walk?.creem_product_id && (form.creem_product_id || '').trim() !== (walk.creem_product_id || '').trim() && (
+                    <p className="text-xs text-amber-400 mt-1.5 leading-relaxed">
+                      You are replacing this language's CREEM product. {walk.creem_product_id} stays permanently linked to this tour and can never be used for another tour or language, and its old checkout link still takes payments at CREEM — <strong>retire the old product in CREEM</strong> so the same tour isn't sold through two links.
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="mt-3">

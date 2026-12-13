@@ -41,6 +41,8 @@
 // a different transaction id — is unaffected either way and always creates its own fresh
 // record.
 
+import { loadProductRegister, resolveRegisteredProduct } from './productRegister.ts';
+
 export async function recordPurchase(base44, { buyerEmail, productId, processor, transactionId, environment = 'live', allowReactivate = false }) {
   const email = (buyerEmail || '').toLowerCase().trim();
   if (!email || !productId) {
@@ -81,8 +83,21 @@ export async function recordPurchase(base44, { buyerEmail, productId, processor,
   // translation clone for any other language, so it also tells us the language bought.
   const walks = await base44.asServiceRole.entities.Walk.filter({ creem_product_id: productId });
   const walk = walks[0];
-  const familyId = walk ? (walk.clone_of || walk.id) : null;
-  const language = walk ? (walk.target_language || 'English') : null;
+  let familyId = walk ? (walk.clone_of || walk.id) : null;
+  let language = walk ? (walk.target_language || 'English') : null;
+
+  // A product no tour carries any more — replaced, removed, or its tour deleted — still
+  // belongs to the family and language it was registered for (shared/productRegister.ts).
+  // Resolving through the register means a payment through an OLD checkout link still
+  // records exactly what was bought, instead of a row with no owner that would grant
+  // nothing. Environment-strict: a live payment only ever resolves a live association.
+  if (!walk) {
+    const registered = resolveRegisteredProduct(await loadProductRegister(base44), productId, environment);
+    if (registered) {
+      familyId = registered.family_id;
+      language = registered.language;
+    }
+  }
 
   await base44.asServiceRole.entities.Purchase.create({
     buyer_email: email,

@@ -1,0 +1,94 @@
+{
+  "name": "ProductAssociation",
+  "type": "object",
+  "properties": {
+    "product_id": {
+      "type": "string",
+      "description": "The CREEM product id this row permanently registers (e.g. prod_mZfH8...). One row per id, ever: an id is never re-attributed to another tour family or narration language, even after the product is replaced, removed or its tour deleted, because its old checkout link can still take a payment. Written by the save path (shared/productRegister.ts), never edited by hand."
+    },
+    "family_id": {
+      "type": "string",
+      "description": "The stable tour-family id this product was originally registered for (the master tour's own id \u2014 the same identity getWalkCatalog's _family_id uses), never a clone's own id."
+    },
+    "language": {
+      "type": "string",
+      "description": "The narration language this product was originally registered for (e.g. 'English', 'German'). A payment arriving through this id resolves to exactly this language of this family, never a sibling language and never the whole family."
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "live",
+        "test"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "test",
+      "description": "Which CREEM environment the product belonged to when registered: live = the real store, test = the sandbox. Kept strictly apart \u2014 an association only ever resolves a payment from its own environment, and an id registered in one environment can never be assigned to a tour marked for the other."
+    },
+    "walk_id": {
+      "type": "string",
+      "description": "The tour record that currently carries this product, for admin reference. Refreshed on each save that keeps the association; left pointing at the last record that carried it once the association is retired (the record itself may since have been deleted)."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "retired"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "active",
+      "description": "active = this product is the current commerce of its tour language; retired = it was replaced, removed or its tour deleted. A retired row is NEVER deleted and keeps resolving payments back to its original family and language, so a customer who pays through an old checkout link still receives what they bought. Nothing here ever changes anything inside CREEM itself."
+    },
+    "source": {
+      "type": "string",
+      "description": "How the row was created: 'existing' for the associations backfilled when the register was introduced (2026-12-13), 'assigned' for a product id registered by a later save."
+    },
+    "first_associated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this product id was first registered against its family and language."
+    },
+    "replaced_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the association was retired (the product was replaced, removed, or its tour deleted). Empty while the product is the current commerce of its language."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "product_id",
+    "family_id",
+    "language"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
