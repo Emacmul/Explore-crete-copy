@@ -696,7 +696,17 @@ export default async function(req) {
         return true;
       });
 
-      const calls = Math.ceil(toDo.length / MAX_ITEMS_PER_CALL);
+      // Count the calls the run will actually make by packing the texts exactly as the run
+      // does — the 8-text AND 6,000-character limits both bind. A narration-heavy tour packs
+      // far fewer than 8 texts per call, so counting texts/8 alone understates it badly.
+      let calls = 0;
+      let remaining = [...toDo];
+      while (remaining.length > 0) {
+        const packed = batchOf(remaining);
+        if (packed.length === 0) break;
+        calls += 1;
+        remaining = remaining.slice(packed.length);
+      }
       const estimate = {
         texts: toDo.length,
         calls,
