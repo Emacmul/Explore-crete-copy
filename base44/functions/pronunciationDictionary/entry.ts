@@ -49,6 +49,18 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'Not authorized' }, { status: 403 });
     }
 
+    // Only Administrators and Super Administrators may add or change entries (2026-12-13).
+    // Narrators keep the full read side of the dictionary — search, inserting an existing
+    // spelling into a script, terminology protection during translation, and pronunciation
+    // during audio generation all read the same list and are untouched. Checked BEFORE the
+    // LinguaGloss client is built, so a refused write never reaches LinguaGloss at all.
+    const canEdit = actor.kind === 'admin';
+    if ((action === 'create' || action === 'update') && !canEdit) {
+      return Response.json({
+        error: 'Only administrators can add or change pronunciation dictionary entries.',
+      }, { status: 403 });
+    }
+
     const linguagloss = await linguaglossClient();
     if (!linguagloss) {
       return Response.json({
@@ -72,6 +84,9 @@ Deno.serve(async (req) => {
           ipa_notation: e.ipa_notation || '',
         })),
         languages: (languages || []).map((l) => l.name).filter(Boolean),
+        // The interface hides the add/edit controls on exactly this flag, so the screen and
+        // the server can never disagree about who may change the dictionary.
+        can_edit: canEdit,
       });
     }
 

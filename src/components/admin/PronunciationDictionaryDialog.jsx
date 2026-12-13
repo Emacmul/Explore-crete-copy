@@ -34,6 +34,11 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
   const [entries, setEntries] = useState([]);
   const [languages, setLanguages] = useState([]);
   const [query, setQuery] = useState(initialQuery);
+  // Whether this viewer may add or change entries — taken from the backend's own answer on
+  // the list call, which refuses the write anyway (2026-12-13: Administrators and Super
+  // Administrators only). Narrators keep everything on the read side: search, copy, insert,
+  // and the protection and pronunciation the dictionary feeds during translation and audio.
+  const [canEdit, setCanEdit] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState({ original_word: '', language_origin: '', ipa_notation: '' });
@@ -58,6 +63,7 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
       if (res?.data?.error) throw new Error(res.data.error);
       setEntries(res?.data?.entries || []);
       setLanguages(res?.data?.languages || []);
+      setCanEdit(res?.data?.can_edit === true);
     } catch (err) {
       setError(getFnErrorMessage(err, 'Could not load the pronunciation dictionary.'));
     }
@@ -91,6 +97,7 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
   }, [entries, query]);
 
   const startEdit = (entry) => {
+    if (!canEdit) return;
     setEditingId(entry.id);
     setEditDraft({
       original_word: entry.original_word || '',
@@ -100,6 +107,7 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
   };
 
   const saveEdit = async (id) => {
+    if (!canEdit) return;
     if (!editDraft.original_word.trim() || !editDraft.language_origin.trim()) return;
     setSavingId(id);
     setError('');
@@ -123,6 +131,7 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
   };
 
   const handleAdd = async () => {
+    if (!canEdit) return;
     setAddError('');
     if (!newWord.trim()) { setAddError('A word or name is required.'); return; }
     if (!newLanguage.trim()) { setAddError('Pick a language.'); return; }
@@ -197,7 +206,9 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
             </div>
           ) : filtered.length === 0 ? (
             <div className="text-sm text-slate-500 italic p-4">
-              {entries.length === 0 ? 'No entries in the dictionary yet — add the first one below.' : 'No entries match your search.'}
+              {entries.length === 0
+                ? (canEdit ? 'No entries in the dictionary yet — add the first one below.' : 'No entries in the dictionary yet.')
+                : 'No entries match your search.'}
             </div>
           ) : (
             filtered.map((entry) => (
@@ -264,14 +275,16 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
                           <ArrowRightToLine className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => startEdit(entry)}
-                        title="Edit this entry"
-                        className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-700 text-slate-400 transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(entry)}
+                          title="Edit this entry"
+                          className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-700 text-slate-400 transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -281,6 +294,13 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
         </div>
 
         <div className="border-t border-slate-700 pt-3 space-y-2 shrink-0">
+          {!canEdit ? (
+            <p className="text-xs text-slate-400">
+              Only administrators can add or change dictionary entries. Searching, copying and
+              inserting work as before — ask an admin if a name is missing.
+            </p>
+          ) : (
+          <>
           <Label className="text-slate-300 text-sm">Not in the dictionary yet? Add it</Label>
           <div className="flex flex-col sm:flex-row gap-2">
             <Input
@@ -309,6 +329,8 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
             </Button>
           </div>
           {addError && <p className="text-xs text-red-400">{addError}</p>}
+          </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
