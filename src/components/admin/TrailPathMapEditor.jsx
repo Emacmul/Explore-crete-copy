@@ -4,7 +4,7 @@ import L from 'leaflet';
 import { Button } from '@/components/ui/button';
 import { Trash2, MousePointerClick, Eraser, RefreshCw, MapPin, Scissors } from 'lucide-react';
 import { reindexAfterInsert, reindexAfterDeleteOne, reindexAfterDeleteMany, nearestInsertIndex, distToSegmentM } from '@/lib/trailBreaks';
-import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM, MAP_MAX_NATIVE_ZOOM } from '@/lib/mapTiles';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_NATIVE_ZOOM } from '@/lib/mapTiles';
 
 // Click-anywhere handler: inserts a new trail point at the clicked location, at the
 // nearest position along the existing path (so refining a bend drops the point in the
@@ -325,7 +325,7 @@ export default function TrailPathMapEditor({ trailPath, onChange, trailBreaks = 
             url={MAP_TILE_URL}
             attribution={MAP_ATTRIBUTION}
             maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
-            maxZoom={MAP_MAX_ZOOM}
+            maxZoom={23}
           />
 
           <FitBounds trailPath={trailPath} waypoints={waypoints} />

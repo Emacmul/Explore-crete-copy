@@ -1,29 +1,23 @@
 /**
- * The one base map every screen draws on (2026-12-13).
+ * The one base map every screen draws on.
  *
- * What went wrong twice before this: the map was first OpenStreetMap's German style, then
- * the Humanitarian style — and BOTH draw every café, hotel, shop and monument as a
- * coloured icon, plus business names in the local language. In Rethymno's old town that is
- * hundreds of symbols over the route, and Enda reported it twice as useless clutter that
- * would put customers off.
+ * This is the map the app has always used: OpenStreetMap's German-rendered standard style.
+ * It was briefly swapped for two other providers while chasing a "too cluttered" report and
+ * then restored, unchanged, at the owner's request — "put it back the way it always was".
  *
- * There is no free tile service that serves a clean STREET map without those labels — every
- * key-less OSM style bakes them in, and the commercial "no labels" styles (CARTO, Stadia,
- * Thunderforest) all now require a paid API key. So the base map is plain satellite
- * imagery instead: Esri World Imagery has no labels, no icons and no names at all, ever, so
- * the tour's own route line and stop pins are the only things on it. Terrain also reads
- * better for a hiking route than a flat street map does.
- *
- * Note the {y}/{x} order — that is this service's own convention, not a typo.
+ * Worth knowing, because it will be asked again: the shop, hotel and monument icons and the
+ * street names in the local language are drawn BY THIS MAP SERVICE, not by the app. No free
+ * tile provider serves the same streets without them (the key-less "no labels" styles were
+ * all retired or moved behind a paid plan), so removing them means subscribing to a
+ * commercial map plan and plugging its key in here.
  */
-export const MAP_TILE_URL =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+export const MAP_TILE_URL = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
 
 export const MAP_ATTRIBUTION =
-  'Imagery &copy; <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-// How far the map itself can be zoomed, and the deepest level this imagery actually has
-// for Crete. Past the native level Leaflet enlarges the last real tile — softer, but it
-// still zooms in when a customer pinches on a packed old-town street.
+// How far the map can be zoomed, and the deepest level this style actually draws. Past the
+// native level Leaflet enlarges the last real tile — softer, but it still zooms in when
+// someone pinches on a packed old-town street.
 export const MAP_MAX_ZOOM = 20;
 export const MAP_MAX_NATIVE_ZOOM = 19;
