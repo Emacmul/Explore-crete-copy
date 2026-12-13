@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { cacheTile, getCachedTile } from '../offline/offlineStorage';
-import { MAP_MAX_ZOOM } from '@/lib/mapTiles';
+import { MAP_MAX_ZOOM, MAP_MAX_NATIVE_ZOOM } from '@/lib/mapTiles';
 
 /**
  * A custom tile layer that:
@@ -61,7 +61,7 @@ export default function OfflineTileLayer({ url, attribution }) {
     const layer = new OfflineLayer(url, {
       attribution,
       maxZoom: MAP_MAX_ZOOM,
-      maxNativeZoom: MAP_MAX_ZOOM,
+      maxNativeZoom: MAP_MAX_NATIVE_ZOOM,
       crossOrigin: true,
     });
 

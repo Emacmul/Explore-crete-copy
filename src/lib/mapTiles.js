@@ -1,28 +1,29 @@
 /**
  * The one base map every screen draws on (2026-12-13).
  *
- * Why this matters: the map used to come from OpenStreetMap's German tile server, whose
- * style renders every café, restaurant, shop, museum and monument in a town centre as a
- * coloured icon, plus business names in the local language. In a place like Rethymno's old
- * town that buried the route under hundreds of symbols that mean nothing to someone walking
- * a tour (Enda, 2026-12-13). This is the Humanitarian OpenStreetMap style instead: roads,
- * buildings and street names only, no points of interest, no business names — so the route
- * line and the tour's own stop pins are what the eye lands on.
+ * What went wrong twice before this: the map was first OpenStreetMap's German style, then
+ * the Humanitarian style — and BOTH draw every café, hotel, shop and monument as a
+ * coloured icon, plus business names in the local language. In Rethymno's old town that is
+ * hundreds of symbols over the route, and Enda reported it twice as useless clutter that
+ * would put customers off.
  *
- * Street names are still the real local names (Greek in Crete): no free tile service offers
- * the same map with English labels, so that part is inherent to the base map, not to us.
+ * There is no free tile service that serves a clean STREET map without those labels — every
+ * key-less OSM style bakes them in, and the commercial "no labels" styles (CARTO, Stadia,
+ * Thunderforest) all now require a paid API key. So the base map is plain satellite
+ * imagery instead: Esri World Imagery has no labels, no icons and no names at all, ever, so
+ * the tour's own route line and stop pins are the only things on it. Terrain also reads
+ * better for a hiking route than a flat street map does.
  *
- * A FIXED subdomain ('a') rather than Leaflet's rotating {s}: the offline download caches
- * tiles by their exact URL, so every live request has to be the same URL the download
- * saved — otherwise a downloaded tour would have no matching tiles when it's opened with
- * no signal.
+ * Note the {y}/{x} order — that is this service's own convention, not a typo.
  */
-export const MAP_TILE_URL = 'https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png';
+export const MAP_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 export const MAP_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, ' +
-  'style by <a href="https://hot.openstreetmap.org/">Humanitarian OpenStreetMap Team</a>';
+  'Imagery &copy; <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics';
 
-// The deepest zoom this style actually has tiles for. Past it, Leaflet enlarges the last
-// real tile (blurry but still draggable — see TrailPathMapEditor's own maxZoom).
+// How far the map itself can be zoomed, and the deepest level this imagery actually has
+// for Crete. Past the native level Leaflet enlarges the last real tile — softer, but it
+// still zooms in when a customer pinches on a packed old-town street.
 export const MAP_MAX_ZOOM = 20;
+export const MAP_MAX_NATIVE_ZOOM = 19;

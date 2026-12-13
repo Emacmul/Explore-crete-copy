@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { calculateBearing, splitTrailRuns } from '@/lib/routeExport';
 import { escapeHtml } from '@/lib/escapeHtml';
-import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM } from '@/lib/mapTiles';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM, MAP_MAX_NATIVE_ZOOM } from '@/lib/mapTiles';
 
 const R_EARTH = 6371000;
 
@@ -443,7 +443,7 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
         url={MAP_TILE_URL}
         attribution={MAP_ATTRIBUTION}
         maxZoom={MAP_MAX_ZOOM}
-        maxNativeZoom={MAP_MAX_ZOOM}
+        maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
       />
       <ManualZoomTracker userZoomedRef={userZoomedRef} />
       <FitBounds trailPath={trailPath} waypoints={waypoints} userZoomedRef={userZoomedRef} framedKeyRef={framedKeyRef} />
