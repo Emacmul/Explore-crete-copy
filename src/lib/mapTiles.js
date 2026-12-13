@@ -1,23 +1,26 @@
 /**
  * The one base map every screen draws on.
  *
- * This is the map the app has always used: OpenStreetMap's German-rendered standard style.
- * It was briefly swapped for two other providers while chasing a "too cluttered" report and
- * then restored, unchanged, at the owner's request — "put it back the way it always was".
+ * History worth keeping, because the owner will ask again: the app has used OpenStreetMap's
+ * standard rendering (tile.openstreetmap.de) since its first commit. That style bakes in
+ * every shop, hotel and monument icon and every street name in the local language — the
+ * owner reported that as useless clutter three times, and it cannot be turned off from our
+ * side, because the icons are drawn into the picture by the map service itself.
  *
- * Worth knowing, because it will be asked again: the shop, hotel and monument icons and the
- * street names in the local language are drawn BY THIS MAP SERVICE, not by the app. No free
- * tile provider serves the same streets without them (the key-less "no labels" styles were
- * all retired or moved behind a paid plan), so removing them means subscribing to a
- * commercial map plan and plugging its key in here.
+ * This is Esri's Light Gray Canvas instead: pale streets, building outlines and coastline,
+ * and NOT ONE point-of-interest icon or coloured symbol anywhere. It needs no account, no
+ * key and no payment, which was the owner's whole objection. The tour's own route line and
+ * stop pins are drawn on top of it and stay perfectly sharp at every zoom level.
+ *
+ * Note the {y}/{x} order — that is this service's own convention, not a typo.
  */
-export const MAP_TILE_URL = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
+export const MAP_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 
 export const MAP_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
 
-// How far the map can be zoomed, and the deepest level this style actually draws. Past the
-// native level Leaflet enlarges the last real tile — softer, but it still zooms in when
-// someone pinches on a packed old-town street.
-export const MAP_MAX_ZOOM = 20;
-export const MAP_MAX_NATIVE_ZOOM = 19;
+// This style is drawn in detail down to level 16; past that Leaflet enlarges the last real
+// tile, so pinching in still works (softer, but the route and pins stay sharp).
+export const MAP_MAX_ZOOM = 19;
+export const MAP_MAX_NATIVE_ZOOM = 16;
