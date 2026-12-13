@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Polyline, Marker, Circle, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -237,6 +237,33 @@ function FollowMarker({ currentPos, active }) {
   return null;
 }
 
+// Per Enda's report (2026-12-13), comparing the BOR simulator with the WAR one: BOR's
+// trigger circles are 100–280 m across, so they read as big soft red discs; WAR's are
+// walking geofences of 5 m (the walker has to be standing right there), which at the
+// tour-wide zoom are a single pixel — so WAR's map looked bare and "different" next to
+// BOR's, even though nothing was broken. The circles are now never drawn smaller than
+// ~9 px on screen (see the waypoint Circle below): zoomed in they show their true size,
+// zoomed out they stay visible as a small disc around the stop. The stored radius, the
+// numbers in the editor and the actual triggering are untouched — this is only how the
+// circle is DRAWN.
+function ZoomReporter({ onZoom }) {
+  const map = useMap();
+  useEffect(() => {
+    const report = () => onZoom(map.getZoom());
+    report();
+    map.on('zoomend', report);
+    return () => map.off('zoomend', report);
+  }, [map, onZoom]);
+  return null;
+}
+
+// Metres covered by one screen pixel at `zoom` for this latitude — the standard Web
+// Mercator resolution at the equator (156543.03392 m/px at zoom 0) halved per zoom level
+// and scaled by cos(latitude).
+function metresPerPixel(zoom, lat) {
+  return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+}
+
 function FitBounds({ trailPath, waypoints, userZoomedRef, framedKeyRef }) {
   const map = useMap();
   // Per Enda: this used to re-fit (and so re-zoom/re-centre) the map on every single
@@ -430,6 +457,9 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
   const userZoomedRef = useRef(false);
   // Which showing of which location was last framed by FocusBounds (see there).
   const framedKeyRef = useRef(null);
+  // Current zoom level, only used to keep each stop's trigger circle visible on screen
+  // (see ZoomReporter/minCircleRadius above).
+  const [zoom, setZoom] = useState(13);
 
   // zoomSnap 0.1 below: Leaflet normally only fits to WHOLE zoom levels, which can leave a
   // location showing up to twice as wide as needed (Enda, 2026-09-20). Fine steps fit it tightly.
@@ -446,6 +476,7 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
         maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
       />
       <ManualZoomTracker userZoomedRef={userZoomedRef} />
+      <ZoomReporter onZoom={setZoom} />
       <FitBounds trailPath={trailPath} waypoints={waypoints} userZoomedRef={userZoomedRef} framedKeyRef={framedKeyRef} />
       <FocusBounds focusBounds={focusBounds} userZoomedRef={userZoomedRef} locationKey={locationKey} framedKeyRef={framedKeyRef} />
       {/* Auto-follow only during an actual run (see followActive in TourSimulator.jsx):
@@ -566,9 +597,12 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
                 marker below) is a separate concern and stays tied to hasAudio — no
                 point offering a resize handle for a radius that doesn't gate anything
                 yet. */}
+            {/* Drawn at the real geofence size once zoomed in, but never smaller than a
+                ~9 px disc — a 5 m walking geofence would otherwise be invisible at the
+                tour-wide zoom (see ZoomReporter's note above). */}
             <Circle
               center={[wp.lat, wp.lng]}
-              radius={radius}
+              radius={Math.max(radius, 9 * metresPerPixel(zoom, wp.lat))}
               pathOptions={{
                 color: '#ff6b6b',
                 fillColor: '#ff6b6b',
