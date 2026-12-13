@@ -20,7 +20,11 @@ export const MAP_TILE_URL =
 export const MAP_ATTRIBUTION =
   'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
 
-// This style is drawn in detail down to level 16; past that Leaflet enlarges the last real
-// tile, so pinching in still works (softer, but the route and pins stay sharp).
-export const MAP_MAX_ZOOM = 19;
+// This service draws real detail down to level 16 and nothing at all beyond it — levels 17,
+// 18 and 19 come back as a blank tile, so Leaflet would stretch the level-16 picture over
+// four, eight and sixteen times the area. That is what turned the WalkAbout Rethymno map
+// into giant blurry street names when it zoomed in tight on the old town (Enda, 2026-12-13),
+// while a wide tour like BOR sat at level 13–14 and looked perfect. So 16 is the hard
+// ceiling everywhere: the picture is always sharp, never stretched.
+export const MAP_MAX_ZOOM = 16;
 export const MAP_MAX_NATIVE_ZOOM = 16;
