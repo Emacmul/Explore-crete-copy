@@ -4,7 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import OfflineTileLayer from './OfflineTileLayer';
 import LiveGpsMarker from './LiveGpsMarker';
-import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/mapTiles';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM } from '@/lib/mapTiles';
 import { splitTrailRuns } from '@/lib/routeExport';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
@@ -93,9 +93,14 @@ export default function WalkDetailMap({ walk, followGps = false, lastReachedInde
     : [Number(walk.start_lat), Number(walk.start_lng)];
 
   return (
+    // The street picture has real detail down to level 16 and nothing beyond it, so the
+    // customer's map stops there instead of enlarging a blank tile. This ceiling lives on
+    // the map (not on the tile layer): a tile layer capped at its own maxZoom draws
+    // nothing at all above it, which is what blanked this map (see OfflineTileLayer).
     <MapContainer
       center={center}
       zoom={14}
+      maxZoom={MAP_MAX_ZOOM}
       className="w-full h-full"
       style={{ minHeight: '300px' }}
     >

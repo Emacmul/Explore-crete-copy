@@ -47,10 +47,16 @@ export default function BaseTileLayer({ maxZoom = MAP_DEEP_ZOOM }) {
           maxNativeZoom={MAP_DEEP_ZOOM}
         />
       ) : (
+        // NOT capped at the street service's own last level (16): Leaflet draws nothing at
+        // all from a layer whose maxZoom is below the map's current zoom, and these maps
+        // zoom in tenths — a tour that framed at 16.7 landed between the street layer's
+        // ceiling and the handover to aerial imagery, so the base map vanished and only
+        // the route line was left on screen. maxNativeZoom does the capping properly:
+        // level 16 is enlarged until the aerial picture takes over at 17.
         <TileLayer
           url={MAP_TILE_URL}
           attribution={MAP_ATTRIBUTION}
-          maxZoom={Math.min(maxZoom, MAP_MAX_NATIVE_ZOOM)}
+          maxZoom={maxZoom}
           maxNativeZoom={MAP_MAX_NATIVE_ZOOM}
         />
       )}

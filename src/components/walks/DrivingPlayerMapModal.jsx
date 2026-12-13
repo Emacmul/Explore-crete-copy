@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import OfflineTileLayer from '@/components/map/OfflineTileLayer';
 import { splitTrailRuns } from '@/lib/routeExport';
-import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/mapTiles';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM } from '@/lib/mapTiles';
 
 // Blue position dot — the same visual language as WalkDetailMap's LiveGpsMarker, so the
 // "you are here" meaning is identical everywhere in the app.
@@ -95,7 +95,7 @@ export default function DrivingPlayerMapModal({ walk, currentPos, gpsAccuracy, f
       {/* The map itself. Leaflet's own zoom controls (+/-, top-left) adjust the zoom
           level, and pinch/scroll zoom work too; the driver pans freely. */}
       <div className="flex-1 min-h-0">
-        <MapContainer center={center} zoom={16} className="w-full h-full">
+        <MapContainer center={center} zoom={16} maxZoom={MAP_MAX_ZOOM} className="w-full h-full">
           <OfflineTileLayer url={MAP_TILE_URL} attribution={MAP_ATTRIBUTION} />
           <CenterOnFirstFix position={shownPos} />
 

@@ -3,7 +3,7 @@ import { MapContainer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import OfflineTileLayer from './OfflineTileLayer';
-import { MAP_TILE_URL, MAP_ATTRIBUTION } from '@/lib/mapTiles';
+import { MAP_TILE_URL, MAP_ATTRIBUTION, MAP_MAX_ZOOM } from '@/lib/mapTiles';
 
 // Fix default marker icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -71,6 +71,7 @@ export default function CreteMap({ walks, selectedWalk, onWalkSelect, onMapClick
     <MapContainer
       center={creteCenter}
       zoom={9}
+      maxZoom={MAP_MAX_ZOOM}
       className="w-full h-full rounded-xl"
       style={{ minHeight: '400px' }}
     >
