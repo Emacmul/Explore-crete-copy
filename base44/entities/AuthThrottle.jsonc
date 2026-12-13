@@ -1,0 +1,70 @@
+{
+  "name": "AuthThrottle",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Bucket identity, one row per bucket. 'pw:acct:<email>' counts failed password attempts for one account; 'pw:ip:<address>' counts failed password attempts from one IP address (shared by everyone behind it, so its threshold is deliberately higher); 'send:acct:<email>' and 'send:ip:<address>' count verification-code emails sent, for the 60-second cooldown and the hourly cap. Written only by the sign-in function through the service role."
+    },
+    "fail_count": {
+      "type": "number",
+      "default": 0,
+      "description": "Failed password attempts inside the current 15-minute window. Reset to 0 on a successful sign-in (account buckets only) and whenever the window has passed."
+    },
+    "window_start": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Start of the current failed-attempt window. Once it is more than 15 minutes old, the next failure starts a fresh count instead of extending the old one, so an occasional typo never adds up into a lockout."
+    },
+    "locked_until": {
+      "type": "string",
+      "format": "date-time",
+      "description": "While this moment is in the future, further password attempts for this bucket are refused with a 'too many attempts' message. Always temporary: the lock is a fixed 15 minutes, is never extended by attempts made while it is in force, and clears itself. Nothing here can lock an account permanently."
+    },
+    "last_send_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When a verification-code email was last actually sent for this bucket \u2014 the anchor for the 60-second cooldown. A request that does not send (refused by the cooldown, or a failed send) never moves it."
+    },
+    "send_count": {
+      "type": "number",
+      "default": 0,
+      "description": "Verification-code emails sent inside the current one-hour window, for the hourly cap."
+    },
+    "send_window_start": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Start of the current one-hour send window; the count resets once it is an hour old."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

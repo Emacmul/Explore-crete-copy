@@ -6,6 +6,10 @@ import {
   findDevice, upsertSession, deactivateOtherSessions,
   sendDeviceCodeEmail, fetchWpToken,
 } from "../../shared/deviceAuth.ts";
+import {
+  getClientIp, checkPasswordThrottle, recordPasswordFailure, clearPasswordFailures,
+  checkSendThrottle, recordCodeSend,
+} from "../../shared/authThrottle.ts";
 
 export default async function (req: Request): Promise<Response> {
   try {
@@ -30,6 +34,34 @@ export default async function (req: Request): Promise<Response> {
     const svc = base44.asServiceRole;
     const siteUrl = secrets.get("WC_SITE_URL");
 
+    // 0. Server-side throttle on repeated failed passwords (security review, 2026-12-13),
+    // counted per account AND per IP address — see shared/authThrottle.ts. This runs BEFORE
+    // WordPress is asked, so guessing is stopped here rather than at the site. Only failures
+    // count, and every pause is temporary (15 minutes, and it is never extended by attempts
+    // made while it is in force), so a correct password is never slowed down and no customer
+    // can be locked out permanently.
+    const clientIp = getClientIp(req);
+    const pwGate = await checkPasswordThrottle(svc, email, clientIp);
+    if (pwGate.blocked) {
+      const waitMin = Math.max(1, Math.ceil(pwGate.retryAfterSeconds / 60));
+      return Response.json(
+        {
+          error: `Too many failed sign-in attempts. Please try again in about ${waitMin} minute${waitMin === 1 ? '' : 's'}.`,
+          retry_after_seconds: pwGate.retryAfterSeconds,
+        },
+        { status: 429 }
+      );
+    }
+
+    // A throttle write must never mask the real answer to the caller.
+    const recordFailureSafely = async () => {
+      try {
+        await recordPasswordFailure(svc, email, clientIp);
+      } catch (e) {
+        console.error('[loginWithDeviceCheck] could not record the failed attempt:', e);
+      }
+    };
+
     // 1. Validate credentials against the WordPress JWT endpoint.
     let wpData;
     try {
@@ -39,10 +71,20 @@ export default async function (req: Request): Promise<Response> {
       // page anyone can reach before signing in, so it stays in the server log and the
       // person only learns the credentials were refused (security review, 2026-12-12).
       console.error('[loginWithDeviceCheck] WordPress token fetch failed:', err);
+      await recordFailureSafely();
       return Response.json({ error: "Invalid email or password" }, { status: 401 });
     }
     if (!wpData || !wpData.token) {
+      await recordFailureSafely();
       return Response.json({ error: wpData?.error || "Invalid email or password" }, { status: 401 });
+    }
+
+    // Correct password: clear this account's failure counter straight away, so an earlier
+    // typo never counts against a genuine sign-in later.
+    try {
+      await clearPasswordFailures(svc, email);
+    } catch (e) {
+      console.error('[loginWithDeviceCheck] could not clear the failure counter:', e);
     }
 
     // Staff bypass: admins, super admins and narrators always work from desktop/laptop and
@@ -95,15 +137,44 @@ export default async function (req: Request): Promise<Response> {
     }
 
     // 4. Unknown device -> issue a one-time code and email it via WordPress.
-    // Expire any prior pending challenge for this email+device so only the newest is valid.
     const prior = await svc.entities.DeviceChallenge.filter({ user_email: email, device_id, status: "pending" });
+    // A code that has not expired yet is still the valid code for this device.
+    const stillValid = prior.find((p: any) => new Date(p.expires_at).getTime() > Date.now());
+
+    // 60-second cooldown between verification emails, plus an hourly cap, per account and
+    // per IP address (security review, 2026-12-13) — see shared/authThrottle.ts.
+    const sendGate = await checkSendThrottle(svc, email, clientIp);
+    if (!sendGate.allowed) {
+      // Asking again too soon must NEVER invalidate the code already sent: nothing is
+      // expired or replaced here, and the person simply enters the code they already have.
+      if (stillValid) {
+        return Response.json({
+          status: "challenge_required",
+          expires_at: stillValid.expires_at,
+          already_sent: true,
+          retry_after_seconds: sendGate.retryAfterSeconds,
+        });
+      }
+      const waitMin = Math.max(1, Math.ceil(sendGate.retryAfterSeconds / 60));
+      return Response.json(
+        {
+          error: sendGate.reason === "hourly_cap"
+            ? `Too many verification codes have been requested for this account. Please try again in about ${waitMin} minute${waitMin === 1 ? '' : 's'}.`
+            : `A verification code was just sent. Please wait ${sendGate.retryAfterSeconds} seconds before asking for another.`,
+          retry_after_seconds: sendGate.retryAfterSeconds,
+        },
+        { status: 429 }
+      );
+    }
+
+    // Expire any prior pending challenge for this email+device so only the newest is valid.
     for (const p of prior) {
       await svc.entities.DeviceChallenge.update(p.id, { status: "expired" });
     }
 
     const code = generateSixDigitCode();
     const expiresAt = isoPlusMinutes(CODE_EXPIRY_MIN);
-    await svc.entities.DeviceChallenge.create({
+    const challenge = await svc.entities.DeviceChallenge.create({
       user_email: email,
       device_id,
       code,
@@ -120,10 +191,24 @@ export default async function (req: Request): Promise<Response> {
     }
 
     if (!sent) {
+      // A code nobody received must not stay pending: the next attempt would otherwise be
+      // treated as "a valid code is already out" and refuse to send a real one.
+      try {
+        await svc.entities.DeviceChallenge.update(challenge.id, { status: "expired" });
+      } catch (e) {
+        console.error('[loginWithDeviceCheck] could not expire the unsent challenge:', e);
+      }
       return Response.json(
         { error: "We could not send the verification email right now. Please try again in a moment." },
         { status: 503 }
       );
+    }
+
+    // Only a send that really happened starts the cooldown and counts toward the hourly cap.
+    try {
+      await recordCodeSend(svc, email, clientIp);
+    } catch (e) {
+      console.error('[loginWithDeviceCheck] could not record the code send:', e);
     }
 
     return Response.json({ status: "challenge_required", expires_at: expiresAt });
