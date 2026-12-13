@@ -8,7 +8,7 @@ import {
 } from "../../shared/deviceAuth.ts";
 import {
   getClientIp, checkPasswordThrottle, recordPasswordFailure, clearPasswordFailures,
-  checkSendThrottle, recordCodeSend,
+  checkSendThrottle, recordCodeSend, SEND_COOLDOWN_SEC,
 } from "../../shared/authThrottle.ts";
 import { hashVerificationCode } from "../../shared/deviceCodeHash.ts";
 
@@ -152,10 +152,14 @@ export default async function (req: Request): Promise<Response> {
       // Asking again too soon must NEVER invalidate the code already sent: nothing is
       // expired or replaced here, and the person simply enters the code they already have.
       if (stillValid) {
+        // `reason` tells the sign-in screen which of the two limits it hit, so it can show
+        // the right message with the server's own remaining time (display only — the
+        // decision above is unchanged).
         return Response.json({
           status: "challenge_required",
           expires_at: stillValid.expires_at,
           already_sent: true,
+          reason: sendGate.reason,
           retry_after_seconds: sendGate.retryAfterSeconds,
         });
       }
@@ -165,6 +169,7 @@ export default async function (req: Request): Promise<Response> {
           error: sendGate.reason === "hourly_cap"
             ? `Too many verification codes have been requested for this account. Please try again in about ${waitMin} minute${waitMin === 1 ? '' : 's'}.`
             : `A verification code was just sent. Please wait ${sendGate.retryAfterSeconds} seconds before asking for another.`,
+          reason: sendGate.reason,
           retry_after_seconds: sendGate.retryAfterSeconds,
         },
         { status: 429 }
@@ -217,7 +222,13 @@ export default async function (req: Request): Promise<Response> {
       console.error('[loginWithDeviceCheck] could not record the code send:', e);
     }
 
-    return Response.json({ status: "challenge_required", expires_at: expiresAt });
+    // retry_after_seconds here is the cooldown that has just started, so the sign-in screen
+    // can count the resend button down with the real server value rather than a guess.
+    return Response.json({
+      status: "challenge_required",
+      expires_at: expiresAt,
+      retry_after_seconds: SEND_COOLDOWN_SEC,
+    });
   } catch (error) {
     return internalError('loginWithDeviceCheck', error);
   }

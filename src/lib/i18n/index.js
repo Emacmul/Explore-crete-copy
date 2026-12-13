@@ -225,6 +225,9 @@ export const translations = {
     'login.verifying': "Verifying...",
     'login.verifyCode': "Verify & Sign In",
     'login.resendCode': "Didn't get a code? Send another",
+    'login.resendIn': "Send another code in {seconds}s",
+    'login.cooldownNotice': "A verification code has already been sent to your email address. Please wait {seconds} seconds before requesting another. Your existing code is still valid.",
+    'login.hourlyLimit': "You have reached the maximum number of verification emails for this hour. Please try again in {minutes} minutes.",
     'login.useDifferentAccount': "Use a different email",
 
     'mywalks.title': "My Library",

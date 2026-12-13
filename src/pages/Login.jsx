@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, AlertCircle, Eye, EyeOff, Mail } from 'lucide-react';
+import { Loader2, AlertCircle, Eye, EyeOff, Mail, Clock } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
 export default function Login() {
@@ -18,7 +18,61 @@ export default function Login() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  // A friendly notice (not an error): "a code is already on its way, wait N seconds".
+  const [notice, setNotice] = useState(null);
+  // Resend cooldown, driven entirely by the seconds the server reports — never a guess.
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownLeft, setCooldownLeft] = useState(0);
+
   const describeError = (err) => err.response?.data?.error || err.message || t('login.failedDefault');
+
+  useEffect(() => {
+    if (!cooldownUntil) {
+      setCooldownLeft(0);
+      return;
+    }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownLeft(left);
+      if (left === 0) {
+        // The wait is over — the "please wait N seconds" note must not linger.
+        setCooldownUntil(0);
+        setNotice(null);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [cooldownUntil]);
+
+  const startCooldown = (seconds) => {
+    const s = Number(seconds) || 0;
+    if (s <= 0) return;
+    setCooldownUntil(Date.now() + s * 1000);
+    setCooldownLeft(s);
+  };
+
+  // Reads what the server said about the last send request. A code that really went out
+  // starts the countdown; a refusal that kept an existing code valid shows the wait message
+  // with the server's own remaining seconds (or the hourly limit, with its remaining minutes).
+  const applySendResult = (result) => {
+    if (!result?.challengeRequired) return;
+    if (!result.alreadySent) {
+      setNotice(null);
+      setError(null);
+      startCooldown(result.retryAfterSeconds || 0);
+      return;
+    }
+    if (result.reason === 'hourly_cap') {
+      setNotice(null);
+      setError(t('login.hourlyLimit', { minutes: Math.max(1, Math.ceil((result.retryAfterSeconds || 0) / 60)) }));
+      return;
+    }
+    const secs = result.retryAfterSeconds || 0;
+    setError(null);
+    setNotice(t('login.cooldownNotice', { seconds: secs }));
+    startCooldown(secs);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -32,6 +86,7 @@ export default function Login() {
       const result = await login(email, password);
       if (result.challengeRequired) {
         setStep('code');
+        applySendResult(result);
       }
     } catch (err) {
       setError(describeError(err));
@@ -55,12 +110,21 @@ export default function Login() {
 
   const handleResend = async () => {
     setError(null);
+    setNotice(null);
     setLoading(true);
     try {
-      await login(email, password);
+      const result = await login(email, password);
       setCode('');
+      applySendResult(result);
     } catch (err) {
-      setError(describeError(err));
+      // The hourly limit arrives as a refusal: show the translated message with the server's
+      // remaining minutes. Anything else keeps its own wording.
+      const data = err.response?.data;
+      if (data?.reason === 'hourly_cap') {
+        setError(t('login.hourlyLimit', { minutes: Math.max(1, Math.ceil((data.retry_after_seconds || 0) / 60)) }));
+      } else {
+        setError(describeError(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -70,6 +134,7 @@ export default function Login() {
     setStep('credentials');
     setCode('');
     setError(null);
+    setNotice(null);
   };
 
   if (step === 'code') {
@@ -111,6 +176,13 @@ export default function Login() {
                 </div>
               )}
 
+              {notice && (
+                <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 rounded-lg p-3">
+                  <Clock className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span className="min-w-0 break-words">{notice}</span>
+                </div>
+              )}
+
               <Button
                 type="submit"
                 className="w-full bg-sage text-white hover:bg-sage/90"
@@ -131,10 +203,12 @@ export default function Login() {
               <button
                 type="button"
                 onClick={handleResend}
-                disabled={loading}
+                disabled={loading || cooldownLeft > 0}
                 className="text-sm text-brand font-medium hover:underline disabled:opacity-50"
               >
-                {t('login.resendCode')}
+                {cooldownLeft > 0
+                  ? t('login.resendIn', { seconds: cooldownLeft })
+                  : t('login.resendCode')}
               </button>
               <div>
                 <button

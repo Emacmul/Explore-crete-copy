@@ -130,7 +130,16 @@ export const AuthProvider = ({ children }) => {
     });
     const data = response.data;
     if (data?.status === 'challenge_required') {
-      return { challengeRequired: true, expiresAt: data.expires_at };
+      // already_sent / reason / retry_after_seconds are passed through so the sign-in screen
+      // can tell the person a code is already out, which limit it hit, and how long the
+      // server says is left — display only, nothing here decides anything.
+      return {
+        challengeRequired: true,
+        expiresAt: data.expires_at,
+        alreadySent: !!data.already_sent,
+        reason: data.reason || null,
+        retryAfterSeconds: data.retry_after_seconds ?? null,
+      };
     }
     return completeLogin(data);
   };
