@@ -466,9 +466,9 @@ export default function TourSimulatorMap({ trailPath, waypoints, triggered, curr
   // location showing up to twice as wide as needed (Enda, 2026-09-20). Fine steps fit it tightly.
   // maxZoom MAP_DEEP_ZOOM: a quay-wall/packed location needs to be zoomed right in for its
   // walkways to separate visually (Enda, 2026-10-17: WAR1), and a waypoint has to be
-  // dropped on the exact spot (Enda, 2026-12-13). Past level 16 the tile layer switches to
-  // aerial imagery — see BaseTileLayer — so zooming right in shows real detail instead of
-  // an enlarged, blurry street map.
+  // dropped on the exact spot (Enda, 2026-12-13). The base map itself is one single style at
+  // every zoom (see BaseTileLayer): past level 16 the street picture is enlarged rather than
+  // replaced, so zooming in never changes the map underneath the route and its circles.
   return (
     <MapContainer center={center} zoom={13} zoomSnap={0.1} maxZoom={MAP_DEEP_ZOOM} className="w-full h-full" style={{ minHeight: '350px' }}>
       <BaseTileLayer maxZoom={MAP_DEEP_ZOOM} />
