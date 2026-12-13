@@ -1,0 +1,44 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 3 * * *",
+      "one_time_date": null,
+      "timezone": "Europe/Bucharest",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "Deletes sign-in throttle records that have been inactive for more than 24 hours. Records still enforcing a pause, cooldown or hourly cap are never deleted.",
+  "name": "Prune Auth Throttle",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "prune_auth_throttle",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "prune_throttle": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "pruneAuthThrottle"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Delete idle throttle records",
+            "description": "Older than 24 hours, no restriction in force"
+          }
+        }
+      }
+    ]
+  }
+}

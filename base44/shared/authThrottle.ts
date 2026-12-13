@@ -202,3 +202,25 @@ export async function recordCodeSend(svc: any, email: string, ip: string | null)
   await bumpSend(svc, `send:acct:${email}`, now);
   if (ip) await bumpSend(svc, `send:ip:${ip}`, now);
 }
+
+// ---- Pruning (daily clean-up, see functions/pruneAuthThrottle) ----
+
+export const PRUNE_IDLE_HOURS = 24;   // a bucket untouched this long is safe to remove
+
+// May this bucket be deleted? Only when it is doing nothing at all: untouched for a full
+// day AND enforcing nothing right now. Each restriction is checked explicitly rather than
+// trusting the idle period alone, so changing a window length later can never turn this
+// into a way to wipe a pause that is still in force.
+export function isPrunableBucket(row: any, now: number = Date.now()) {
+  const touched = ms(row?.updated_date) || ms(row?.created_date);
+  if (!touched) return false;                                             // unknown age: keep
+  if (now - touched <= PRUNE_IDLE_HOURS * HOUR_MS) return false;           // not yet a full day idle
+  if (ms(row?.locked_until) > now) return false;                          // password pause in force
+  const failWindow = ms(row?.window_start);
+  if (failWindow > 0 && now - failWindow < WINDOW_MS && Number(row?.fail_count || 0) > 0) return false;
+  const lastSend = ms(row?.last_send_at);
+  if (lastSend > 0 && now - lastSend < SEND_COOLDOWN_SEC * 1000) return false;  // email cooldown running
+  const sendWindow = ms(row?.send_window_start);
+  if (sendWindow > 0 && now - sendWindow < HOUR_MS && Number(row?.send_count || 0) > 0) return false;
+  return true;
+}
