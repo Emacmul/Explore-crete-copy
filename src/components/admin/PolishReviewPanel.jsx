@@ -1,0 +1,192 @@
+import React, { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, Loader2 } from 'lucide-react';
+import PolishTextField from './PolishTextField';
+import PolishRunDialog from './PolishRunDialog';
+import { polishCall, polishKeyLabel } from '@/lib/polishApi';
+
+// The narrator's review surface for one translated tour (2026-12-13).
+//
+// For every tour-level text it shows the English original, the polished translation
+// (editable, saved like any other edit) and — folded away — the raw machine translation
+// with a button that puts it back. Above them sit the two controls that matter: "Polish
+// again" (with its estimate) and "Mark tour as reviewed".
+//
+// Reviewing is an EXTRA checkpoint before the existing "Translation finished — send to
+// Admin" step, and it also unlocks the audio tools on a WalkAbout/DriveAbout clone exactly
+// as a corrected text import does. A reviewed tour cannot be polished again until an admin
+// unlocks it.
+const TOUR_TEXTS = [
+  { field: 'name', label: 'Tour name', rows: 1 },
+  { field: 'description', label: 'Tour description', rows: 5 },
+  { field: 'safety_notes', label: 'Safety notes', rows: 4 },
+  { field: 'off_route_text', label: 'Off-route message', rows: 3 },
+  { field: 'gps_no_signal_text', label: 'No-GPS message', rows: 3 },
+  { field: 'gps_low_accuracy_text', label: 'Weak-GPS message', rows: 3 },
+  { field: 'speed_hint_text', label: 'Speed message', rows: 3 },
+];
+
+export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, isAdmin = false, disabled = false }) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const row = polishRow;
+  const reviewed = row?.tour_reviewed === true;
+  const running = row?.status === 'running';
+  const paused = row?.status === 'paused_cap';
+  const hasPrevious = Object.keys(row?.previous || {}).length > 0;
+  const notPolished = (row?.stops || []).filter((s) => s.not_polished);
+  const flagged = (row?.stops || []).filter((s) => s.needs_review);
+
+  const markReviewed = async () => {
+    setBusy(true);
+    try {
+      await polishCall('set_reviewed', { walkId: walk.id, kind: 'tour', reviewed: !reviewed });
+      await onRefresh();
+    } finally { setBusy(false); }
+  };
+
+  const unlock = async () => {
+    setBusy(true);
+    try {
+      await polishCall('unlock', { walkId: walk.id });
+      await onRefresh();
+    } finally { setBusy(false); }
+  };
+
+  const undo = async () => {
+    setBusy(true);
+    try {
+      await polishCall('revert', { walkId: walk.id });
+      await onRefresh();
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-white font-semibold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-purple-400" /> Claude polish
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              {row
+                ? `${row.texts_polished || 0} of ${row.texts_total || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''}`
+                : 'This translation has not been polished yet.'}
+              {row?.estimated_credits ? ` · about ${row.estimated_credits} credits used (estimate)` : ''}
+            </p>
+            {row?.pending?.length > 0 && (
+              <p className="text-xs text-amber-300 mt-1">
+                {row.pending.length} text{row.pending.length === 1 ? '' : 's'} still waiting — carry on where it stopped.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => setDialogOpen(true)}
+              disabled={busy || disabled || reviewed || walk.finished}
+              className="bg-purple-600 hover:bg-purple-700 gap-2"
+            >
+              {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {running || paused ? 'Carry on polishing' : 'Polish again'}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={markReviewed}
+              disabled={busy || disabled || walk.finished}
+              className={reviewed
+                ? 'border-emerald-600 text-emerald-300 hover:bg-emerald-900/30 gap-2'
+                : 'border-slate-600 text-slate-200 hover:bg-slate-700 gap-2'}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {reviewed ? 'Reviewed — undo' : 'Mark tour as reviewed'}
+            </Button>
+            {isAdmin && (reviewed || walk.finished) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={unlock}
+                disabled={busy}
+                className="border-amber-600 text-amber-300 hover:bg-amber-900/30 gap-2"
+              >
+                <Lock className="w-3.5 h-3.5" /> Unlock for polishing
+              </Button>
+            )}
+            {hasPrevious && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={undo}
+                disabled={busy || disabled}
+                className="text-slate-400 hover:text-slate-200 gap-2"
+              >
+                <Undo2 className="w-3.5 h-3.5" /> Undo last polish
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {reviewed && (
+          <p className="text-xs text-emerald-300">
+            Marked as reviewed. The audio tools are unlocked{walk.finished ? '' : ' by this'}, and polishing stays off
+            until an admin unlocks the tour.
+          </p>
+        )}
+        {notPolished.length > 0 && (
+          <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3">
+            <p className="text-xs text-amber-200 flex items-center gap-2">
+              <AlertTriangle className="w-3.5 h-3.5" /> Not polished (still the raw translation):{' '}
+              {notPolished.map((s) => s.label).join(', ')}
+            </p>
+          </div>
+        )}
+        {flagged.length > 0 && (
+          <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3">
+            <p className="text-xs text-amber-200 flex items-center gap-2">
+              <AlertTriangle className="w-3.5 h-3.5" /> Check the protected terms in:{' '}
+              {flagged.map((s) => s.label).join(', ')}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        {TOUR_TEXTS.filter((t) => String(walk?.[t.field] || '').trim()).map((t) => (
+          <PolishTextField
+            key={t.field}
+            label={t.label}
+            field={t.field}
+            value={walk?.[t.field] || ''}
+            english={masterWalk?.[t.field] || ''}
+            raw={row?.raw?.[t.field] || ''}
+            rows={t.rows}
+            disabled={disabled}
+            onChange={(value) => set(t.field, value)}
+          />
+        ))}
+      </div>
+
+      {row?.pending?.length > 0 && (
+        <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-3">
+          <p className="text-xs text-slate-400 mb-1">Still waiting to be polished:</p>
+          <p className="text-xs text-slate-300">
+            {row.pending.slice(0, 12).map((k) => polishKeyLabel(k, row)).join(' · ')}
+            {row.pending.length > 12 ? ` … and ${row.pending.length - 12} more` : ''}
+          </p>
+        </div>
+      )}
+
+      <PolishRunDialog
+        open={dialogOpen}
+        walkId={walk.id}
+        scope="all"
+        title="Polish again — whole tour"
+        onClose={() => setDialogOpen(false)}
+        onFinished={onRefresh}
+      />
+    </div>
+  );
+}

@@ -54,7 +54,22 @@ export default async function(req) {
         .map((row: any) => row?.walk_id)
         .filter(Boolean),
     );
-    const withImportFlag = (w: any) => ({ ...w, has_text_import: importedWalkIds.has(w.id) });
+    // Claude polish (2026-12-13): "Mark tour as reviewed" unlocks the audio tools on a
+    // WalkAbout/DriveAbout clone exactly as a corrected text import does, so the review
+    // flag has to reach the editor with the tour — one query for the whole list, same
+    // shape as the import flag above (src/lib/tourAudioGate.js reads both).
+    const polishRows = await base44.asServiceRole.entities.TranslationPolish.list();
+    const reviewedWalkIds = new Set(
+      (Array.isArray(polishRows) ? polishRows : (polishRows?.items || []))
+        .filter((row: any) => row?.tour_reviewed === true)
+        .map((row: any) => row?.walk_id)
+        .filter(Boolean),
+    );
+    const withImportFlag = (w: any) => ({
+      ...w,
+      has_text_import: importedWalkIds.has(w.id),
+      tour_reviewed: reviewedWalkIds.has(w.id),
+    });
 
     if (actor.kind === 'admin') {
       return Response.json({ walks: all.map(withImportFlag) });

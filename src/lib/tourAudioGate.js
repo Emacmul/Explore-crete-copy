@@ -34,5 +34,9 @@ export function isAudioLocked(walk) {
   const category = walk.tour_category;
   if (category !== 'WBT' && category !== 'DDV') return false;
   if (!walk.clone_of) return false;
+  // Claude polish (2026-12-13): "Mark tour as reviewed" unlocks the audio tools exactly as
+  // a corrected text import does — a reviewed translation is settled text too. Nothing
+  // else about audio changes.
+  if (walk.tour_reviewed === true) return false;
   return walk.has_text_import !== true;
 }

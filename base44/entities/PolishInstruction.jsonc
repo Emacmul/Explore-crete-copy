@@ -1,0 +1,93 @@
+{
+  "name": "PolishInstruction",
+  "type": "object",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "general",
+        "rules",
+        "notes",
+        "settings"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "pink",
+        "gray"
+      ],
+      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; settings = the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
+    },
+    "language": {
+      "type": "string",
+      "description": "For scope 'rules' and 'notes': the narration language this row belongs to (e.g. 'German'). Empty for 'general' and 'settings'."
+    },
+    "text": {
+      "type": "string",
+      "description": "The instruction or note wording. For scope 'general' this is the whole editorial instruction, with [LANGUAGE] left as a placeholder the app fills in for each language."
+    },
+    "version": {
+      "type": "number",
+      "description": "1, 2, 3\u2026 per (scope, language). Every save writes a NEW row and marks it current, so the whole history is kept and the original default can always be restored."
+    },
+    "is_current": {
+      "type": "boolean",
+      "default": true,
+      "description": "The row in force. Exactly one current row per (scope, language); older rows stay as history and are never used by a polish."
+    },
+    "is_default": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when this row is the app's built-in default wording (the one supplied with the feature), so 'Restore original' can point at it rather than inventing text."
+    },
+    "max_credits": {
+      "type": "number",
+      "default": 100,
+      "description": "Scope 'settings' only: the credit allowance for one whole-tour polishing operation."
+    },
+    "credits_per_call": {
+      "type": "number",
+      "default": 1,
+      "description": "Scope 'settings' only: the ESTIMATED credits one Claude call costs, used for every estimate shown. Base44 does not report a per-call credit figure to the app, so this is an admin-set estimate, labelled as one."
+    },
+    "retry_limit": {
+      "type": "number",
+      "default": 2,
+      "description": "Scope 'settings' only: how many times one text is retried before it is reported as not polished."
+    },
+    "updated_by_email": {
+      "type": "string",
+      "description": "The admin who saved this version."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "scope"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

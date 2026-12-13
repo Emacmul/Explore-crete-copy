@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { setWaypointCaption } from '@/lib/waypointImages';
 import WaypointCaptionEditor from '@/components/admin/WaypointCaptionEditor';
 import OriginalWaypointReference from '@/components/admin/OriginalWaypointReference';
+import StopPolishReview from '@/components/admin/StopPolishReview';
 import { useEnglishReferenceHidden } from '@/lib/englishReference';
 
 // Per Enda (2026-10-22): the editor no longer translates on mount — ALL translation
@@ -22,8 +23,9 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 // (getWalksForBackend already returns exactly name/description for a narrator's own walking
 // master); matched by index, which is how clone creation and its translation batch preserve
 // the waypoint list.
-export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null }) {
+export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null }) {
   const locked = !!walk.finished;
+  const polishStopFor = (wp) => polishStops.find((s) => s.uid === wp.waypoint_uid) || null;
   // Per the Hebrew narrator's request (2026-11-12): the English stays beside every stop
   // until she removes it from the whole clone (EnglishReferenceBar in WalkEditor) — one
   // switch, every stop, no clearing it stop by stop.
@@ -35,6 +37,22 @@ export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave,
     {!walk.waypoints.length && <p className="text-sm text-slate-400">This walk has no waypoints.</p>}
     {walk.waypoints.map((wp, index) => <section key={index} className="rounded-lg border border-slate-600 bg-slate-800 p-4 space-y-3">
       <h3 className="font-medium text-white">{wp.segment_id || `Waypoint ${index + 1}`}</h3>
+      {/* Claude polish (2026-12-13): the Reviewed tick and the raw machine translation,
+          folded away, with a button that puts one text back. */}
+      <StopPolishReview
+        waypoint={wp}
+        stopRow={polishStopFor(wp)}
+        titleField="name"
+        disabled={locked}
+        onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
+        onUseRaw={(field, rawValue) => {
+          if (field.startsWith('caption:')) {
+            update(index, 'image_captions', setWaypointCaption(wp, Number(field.slice(8)), rawValue));
+            return;
+          }
+          update(index, field, rawValue);
+        }}
+      />
       {!referenceHidden && <OriginalWaypointReference original={masterWaypoints ? masterWaypoints[index] || null : null} />}
       <label className="block text-sm text-slate-300">Name<Input aria-label={`Waypoint ${index + 1} name`} value={wp.name || ''} disabled={locked} onChange={event => update(index, 'name', event.target.value)} className="bg-slate-700 border-slate-600 text-white" /></label>
       <label className="block text-sm text-slate-300">Description<AutoGrowTextarea aria-label={`Waypoint ${index + 1} description`} value={wp.description || ''} disabled={locked} onChange={event => update(index, 'description', event.target.value)} rows={3} className="bg-slate-700 border-slate-600 text-white" /></label>

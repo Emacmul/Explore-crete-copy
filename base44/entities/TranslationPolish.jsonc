@@ -1,0 +1,245 @@
+{
+  "name": "TranslationPolish",
+  "type": "object",
+  "properties": {
+    "walk_id": {
+      "type": "string",
+      "description": "The translation clone this row belongs to \u2014 one row per clone, ever. The clone's own texts stay where they always were (name, description, safety_notes, waypoint name/description/narration_script/image_captions); this row holds everything the polish needs around them: the raw machine translation, the exact text the polish last wrote, the version before a re-polish (so it can be undone), and the review state."
+    },
+    "language": {
+      "type": "string",
+      "description": "Narration language of the clone (e.g. 'German'). Copied from the clone for readable listings."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "running",
+        "complete",
+        "partial",
+        "paused_cap",
+        "failed"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "yellow",
+        "red",
+        "red"
+      ],
+      "default": "idle",
+      "description": "Where the polishing operation stands. running = a batch is still to be polished (the narrator can carry on where it stopped); complete = every text polished; partial = finished with some texts left raw because they could not be polished; paused_cap = the credit allowance was reached and the rest waits for an admin; failed = nothing could be polished at all."
+    },
+    "scope": {
+      "type": "string",
+      "description": "'all' for a whole-tour polish, or 'stop:<waypoint_uid>' when only one stop was re-polished."
+    },
+    "raw": {
+      "type": "object",
+      "description": "Tour-level RAW machine translations, keyed by field: name, description, safety_notes, off_route_text, gps_no_signal_text, gps_low_accuracy_text, speed_hint_text. Written once, the first time a text is polished, and never overwritten afterwards \u2014 this is the version a narrator can switch back to."
+    },
+    "polished": {
+      "type": "object",
+      "description": "The exact text the polish last WROTE for each tour-level field. Comparing it with what the clone holds now is how an edited-by-hand text is recognised and protected from being overwritten by 'Polish again'."
+    },
+    "previous": {
+      "type": "object",
+      "description": "The value each tour-level field held immediately before the last re-polish, so that operation can be undone."
+    },
+    "stops": {
+      "type": "array",
+      "description": "One entry per stop, keyed by the waypoint's permanent waypoint_uid \u2014 so reordering stops can never attach a raw text to the wrong one.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string",
+            "description": "The stop's permanent waypoint_uid."
+          },
+          "index": {
+            "type": "number",
+            "description": "Position in the clone's waypoint list at the time of the polish, for readable messages only."
+          },
+          "label": {
+            "type": "string",
+            "description": "The stop's code/title, shown in the 'not polished' list."
+          },
+          "raw": {
+            "type": "object",
+            "description": "Raw machine translation of this stop's texts: name, description, narration_script, captions (array, aligned by index to image_captions)."
+          },
+          "polished": {
+            "type": "object",
+            "description": "What the polish last wrote for this stop \u2014 see the tour-level 'polished' above."
+          },
+          "previous": {
+            "type": "object",
+            "description": "This stop's values immediately before the last re-polish, for undo."
+          },
+          "reviewed": {
+            "type": "boolean",
+            "default": false,
+            "description": "The narrator ticked this stop as reviewed. A reviewed stop is never overwritten by 'Polish again' unless the narrator confirms it for that stop."
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the stop was ticked as reviewed."
+          },
+          "not_polished": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when this stop's texts could not be polished and are still the raw translation."
+          },
+          "needs_review": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when a protected term or a stop code could not be confirmed intact after polishing \u2014 the text is kept, but the narrator is told to check it."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why this stop was not polished, in plain words."
+          }
+        }
+      }
+    },
+    "tour_reviewed": {
+      "type": "boolean",
+      "default": false,
+      "description": "The narrator marked the whole tour as reviewed. It is an extra checkpoint BEFORE the existing 'Translation finished \u2014 send to Admin' step, and it also unlocks the audio tools on a WalkAbout/DriveAbout clone exactly as a corrected text import does. While true, no polish runs until an admin unlocks it."
+    },
+    "tour_reviewed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the tour was marked as reviewed."
+    },
+    "glossary": {
+      "type": "array",
+      "description": "Terminology already settled by earlier batches of this tour (source term \u2192 the translation the polish used), fed back into every later batch so the vocabulary, tone and form of address stay consistent across the whole tour.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The English term."
+          },
+          "target": {
+            "type": "string",
+            "description": "The translation the polish settled on for it."
+          }
+        }
+      }
+    },
+    "pending": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Texts still to polish, as keys (e.g. 'tour:name', 'stop:wp_7f3a91c4:narration'). This is what makes the operation resumable: closing the page keeps it here, and carrying on simply continues from the front of the list."
+    },
+    "skipped_human_edits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Texts left alone by the last 'Polish again' because a narrator had edited them or ticked their stop as reviewed. Listed for the narrator to include deliberately if they want."
+    },
+    "texts_total": {
+      "type": "number",
+      "default": 0,
+      "description": "How many texts this operation set out to polish."
+    },
+    "texts_polished": {
+      "type": "number",
+      "default": 0,
+      "description": "How many were polished successfully."
+    },
+    "texts_failed": {
+      "type": "number",
+      "default": 0,
+      "description": "How many could not be polished and kept their raw translation."
+    },
+    "calls": {
+      "type": "number",
+      "default": 0,
+      "description": "Claude calls actually made by this operation."
+    },
+    "estimated_credits": {
+      "type": "number",
+      "default": 0,
+      "description": "ESTIMATED credit consumption: calls made multiplied by the admin-set rate per call. Base44 does not return a per-call credit figure to the app, so this is an estimate by design and is labelled as one in the interface."
+    },
+    "credits_per_call": {
+      "type": "number",
+      "default": 1,
+      "description": "The estimated credits one Claude call costs, as configured by an admin in the polish settings."
+    },
+    "max_credits": {
+      "type": "number",
+      "default": 100,
+      "description": "The credit allowance for one polishing operation, as configured by an admin. When the estimate reaches it the operation stops, keeping every text already polished, and waits for an admin to allow more."
+    },
+    "retry_limit": {
+      "type": "number",
+      "default": 2,
+      "description": "How many times one text is retried (batch, then halves, then the text alone) before it is reported as not polished."
+    },
+    "instruction_version": {
+      "type": "string",
+      "description": "Which version of the polish instruction (general instruction + language rules + language notes) this operation used, so a result can always be traced back to the wording that produced it."
+    },
+    "model": {
+      "type": "string",
+      "description": "The Claude model this operation used."
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When this operation began."
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When it last stopped (completed, partially completed, or paused by the allowance)."
+    },
+    "started_by_email": {
+      "type": "string",
+      "description": "Who started it \u2014 the narrator, an admin, or the automatic polish that runs straight after 'Clone and translate'."
+    },
+    "last_error": {
+      "type": "string",
+      "description": "The last failure, in plain words, for the admin's own troubleshooting."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "walk_id"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

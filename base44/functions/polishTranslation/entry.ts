@@ -1,0 +1,993 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+import { internalError, UserFacingError } from '../../shared/internalError.ts';
+import { resolveActor } from '../../shared/backendActor.ts';
+import { loadTranslationTarget, TRANSLATION_REFUSAL } from '../../shared/tourTranslationAccess.ts';
+import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
+import { protectPhrases } from '../../shared/protectedPhrases.ts';
+import { protectDictionaryWords, findLeftoverMarkers } from '../../shared/pronunciationProtect.ts';
+import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import {
+  DEFAULT_GENERAL_INSTRUCTION,
+  DEFAULT_LANGUAGE_RULES,
+  DEFAULT_FALLBACK_RULES,
+  DEFAULT_SETTINGS,
+  POLISH_MODEL,
+  buildInstruction,
+} from '../../shared/polishDefaults.ts';
+
+// The Claude polish pass (2026-12-13).
+//
+// "Clone and translate" produces a raw machine translation. This function turns it into
+// something a narrator can hand to a customer: the same tour, polished by Claude Sonnet
+// into informal, spoken language, checked against the English original, with every
+// protected term left character-for-character intact.
+//
+// Why it is one function with an `action`: the work has to be resumable and cost-capped,
+// so the browser drives it batch by batch. One call polishes ONE batch and returns where
+// it got to; the client loops until the job is finished, paused by the allowance, or the
+// narrator closes the page — and `pending` on the job row is what lets them carry on
+// exactly where it stopped. Nothing about a batch is ever recomputed.
+//
+// What lives where:
+//   - the clone's own fields keep holding the text the tour actually uses (polished once
+//     it has been polished) — nothing customer-facing changes shape;
+//   - TranslationPolish holds the raw machine text, the exact text the polish wrote (so a
+//     hand-edited text is recognised and never silently overwritten), the value before a
+//     re-polish (so it can be undone), the settled glossary, and the review state;
+//   - PolishInstruction holds the editable wording and the admin's limits.
+
+const TOUR_FIELDS = [
+  'name',
+  'description',
+  'safety_notes',
+  'off_route_text',
+  'gps_no_signal_text',
+  'gps_low_accuracy_text',
+  'speed_hint_text',
+];
+
+const TOUR_LABELS: Record<string, string> = {
+  name: 'Tour name',
+  description: 'Tour description',
+  safety_notes: 'Safety notes',
+  off_route_text: 'Off-route message',
+  gps_no_signal_text: 'No-GPS message',
+  gps_low_accuracy_text: 'Weak-GPS message',
+  speed_hint_text: 'Speed message',
+};
+
+// A batch is deliberately small: a stop's narration alone can be a long paragraph, and a
+// malformed answer from one oversized call would cost the whole batch. Several texts per
+// call is still far cheaper than a call per line.
+const MAX_ITEMS_PER_CALL = 8;
+const MAX_CHARS_PER_CALL = 6000;
+
+const RTL_NAMES = ['hebrew', 'arabic'];
+
+function isRtl(language: string) {
+  return RTL_NAMES.includes(String(language || '').trim().toLowerCase());
+}
+
+function stopUid(wp: any, index: number) {
+  return String(wp?.waypoint_uid || `idx${index}`);
+}
+
+function titleFieldOf(walk: any) {
+  return walk?.route_type === 'driving_audio_tour' ? 'segment_title' : 'name';
+}
+
+function nonEmpty(v: any) {
+  return String(v ?? '').trim().length > 0;
+}
+
+// Every text this tour could polish, with the English original beside it. Only texts that
+// actually have something in the clone are included — a tour with no photo captions simply
+// has no caption texts, rather than a list of empty ones.
+function collectTexts(clone: any, master: any) {
+  const items: any[] = [];
+  const masterWaypoints = Array.isArray(master?.waypoints) ? master.waypoints : [];
+  const masterByUid = new Map<string, any>();
+  masterWaypoints.forEach((wp: any, i: number) => masterByUid.set(stopUid(wp, i), wp));
+
+  for (const field of TOUR_FIELDS) {
+    if (!nonEmpty(clone?.[field])) continue;
+    items.push({
+      key: `tour:${field}`,
+      kind: 'tour',
+      field,
+      label: TOUR_LABELS[field] || field,
+      source: String(master?.[field] || ''),
+      current: String(clone[field]),
+    });
+  }
+
+  const titleField = titleFieldOf(clone);
+  const rtl = isRtl(clone?.target_language);
+
+  (clone?.waypoints || []).forEach((wp: any, index: number) => {
+    const uid = stopUid(wp, index);
+    const mwp = masterByUid.get(uid) || masterWaypoints[index] || null;
+    const label = String(wp?.segment_id || wp?.segment_title || wp?.name || `Stop ${index + 1}`);
+
+    // The stop's title — the code stays at the front and is checked again after polishing.
+    const titleValue = String(wp?.[titleField] ?? '');
+    if (nonEmpty(titleValue)) {
+      items.push({
+        key: `stop:${uid}:${titleField}`,
+        kind: 'stop',
+        uid,
+        index,
+        field: titleField,
+        label,
+        source: String(mwp?.[titleField] ?? mwp?.name ?? ''),
+        current: titleValue,
+      });
+    }
+
+    if (nonEmpty(wp?.description)) {
+      items.push({
+        key: `stop:${uid}:description`,
+        kind: 'stop',
+        uid,
+        index,
+        field: 'description',
+        label,
+        source: String(mwp?.description || ''),
+        current: String(wp.description),
+      });
+    }
+
+    // Hebrew and Arabic clones deliberately arrive without translated narration or
+    // captions (2026-12-12) — polishing them would quietly start translating them, so
+    // they are left exactly as that rule left them.
+    if (!rtl && nonEmpty(wp?.narration_script)) {
+      items.push({
+        key: `stop:${uid}:narration_script`,
+        kind: 'stop',
+        uid,
+        index,
+        field: 'narration_script',
+        label: `${label} (narration)`,
+        source: String(mwp?.narration_script || ''),
+        current: String(wp.narration_script),
+      });
+    }
+
+    if (!rtl) {
+      const captions = Array.isArray(wp?.image_captions) ? wp.image_captions : [];
+      captions.forEach((caption: any, ci: number) => {
+        if (!nonEmpty(caption)) return;
+        items.push({
+          key: `stop:${uid}:caption:${ci}`,
+          kind: 'caption',
+          uid,
+          index,
+          captionIndex: ci,
+          field: 'image_captions',
+          label: `${label} (caption ${ci + 1})`,
+          source: String(mwp?.image_captions?.[ci] || ''),
+          current: String(caption),
+        });
+      });
+    }
+  });
+
+  return items;
+}
+
+// The raw text stored the first time a text is polished — never overwritten afterwards, so
+// "switch back to the raw version" always means the machine translation, not an earlier
+// polished attempt.
+function rawFor(row: any, item: any) {
+  if (item.kind === 'tour') return row?.raw?.[item.field];
+  const stop = (row?.stops || []).find((s: any) => s.uid === item.uid);
+  if (!stop) return undefined;
+  if (item.kind === 'caption') return stop?.raw?.captions?.[item.captionIndex];
+  return stop?.raw?.[item.field];
+}
+
+function polishedFor(row: any, item: any) {
+  if (item.kind === 'tour') return row?.polished?.[item.field];
+  const stop = (row?.stops || []).find((s: any) => s.uid === item.uid);
+  if (!stop) return undefined;
+  if (item.kind === 'caption') return stop?.polished?.captions?.[item.captionIndex];
+  return stop?.polished?.[item.field];
+}
+
+function stopRow(row: any, uid: string) {
+  return (row?.stops || []).find((s: any) => s.uid === uid) || null;
+}
+
+function ensureStopRow(row: any, uid: string, index: number, label: string) {
+  if (!Array.isArray(row.stops)) row.stops = [];
+  let stop = row.stops.find((s: any) => s.uid === uid);
+  if (!stop) {
+    stop = { uid, index, label, raw: {}, polished: {}, previous: {}, reviewed: false, not_polished: false, needs_review: false };
+    row.stops.push(stop);
+  }
+  stop.index = index;
+  stop.label = label;
+  return stop;
+}
+
+// --- instruction & settings -------------------------------------------------------
+
+async function loadInstruction(base44: any, language: string) {
+  const rows = await base44.asServiceRole.entities.PolishInstruction.list('-version');
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  const current = (scope: string, lang = '') =>
+    list.find((r: any) => r.scope === scope && r.is_current !== false && String(r.language || '') === lang) || null;
+
+  const generalRow = current('general');
+  const rulesRow = current('rules', language);
+  const notesRow = current('notes', language);
+  const settingsRow = current('settings');
+
+  const general = generalRow?.text || DEFAULT_GENERAL_INSTRUCTION;
+  const rules = rulesRow?.text || DEFAULT_LANGUAGE_RULES[language] || DEFAULT_FALLBACK_RULES;
+  const notes = notesRow?.text || '';
+
+  return {
+    prompt: buildInstruction({ general, languageRules: rules, languageNotes: notes, language }),
+    version: `g${generalRow?.version || 0}.r${rulesRow?.version || 0}.n${notesRow?.version || 0}`,
+    generalRow,
+    rulesRow,
+    notesRow,
+    settings: {
+      max_credits: Number(settingsRow?.max_credits ?? DEFAULT_SETTINGS.max_credits),
+      credits_per_call: Number(settingsRow?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call),
+      retry_limit: Number(settingsRow?.retry_limit ?? DEFAULT_SETTINGS.retry_limit),
+    },
+  };
+}
+
+async function loadRow(base44: any, walkId: string) {
+  const rows = await base44.asServiceRole.entities.TranslationPolish.filter({ walk_id: walkId });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  return list[0] || null;
+}
+
+// --- the Claude call --------------------------------------------------------------
+
+function buildBatchPrompt(prompt: string, batch: any[], glossary: any[], protectedWords: string[]) {
+  const glossaryText = (glossary || []).length
+    ? `\nTerminology already settled earlier in this tour — use exactly these translations again, and keep the same tone and form of address:\n${glossary
+        .map((g: any) => `- ${g.source} → ${g.target}`)
+        .join('\n')}\n`
+    : '';
+  const protectedText = (protectedWords || []).length
+    ? `\nThese terms must appear EXACTLY as written in the raw translation — do not translate, decline, modernise, respell or add endings to them:\n${protectedWords
+        .map((w) => `- ${w}`)
+        .join('\n')}\n`
+    : '';
+
+  const payload = batch.map((b) => ({ key: b.key, en: b.source, raw: b.protectedRaw }));
+
+  return `${prompt}
+${glossaryText}${protectedText}
+You will now receive a JSON array of texts. Each entry has:
+- "key": an identifier — copy it through unchanged;
+- "en": the English original;
+- "raw": the machine translation to polish.
+
+Polish every "raw" against its "en" following every rule above. Return JSON with:
+- "items": one entry per input text, same keys, SAME ORDER, "text" = the polished version. Never an empty text.
+- "terms": the recurring nouns and specialist terms you translated in this batch, as { "source": english, "target": your translation } pairs, so the next batch keeps the same vocabulary.
+
+TEXTS:
+${JSON.stringify(payload, null, 1)}`;
+}
+
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          key: { type: 'string' },
+          text: { type: 'string' },
+        },
+        required: ['key', 'text'],
+      },
+    },
+    terms: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          source: { type: 'string' },
+          target: { type: 'string' },
+        },
+        required: ['source', 'target'],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+async function callClaude(base44: any, prompt: string) {
+  const out = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    prompt,
+    model: POLISH_MODEL,
+    response_json_schema: RESPONSE_SCHEMA,
+  });
+  const parsed = typeof out === 'string' ? JSON.parse(out) : out;
+  const items = Array.isArray(parsed?.items) ? parsed.items : [];
+  const terms = Array.isArray(parsed?.terms) ? parsed.terms : [];
+  return { items, terms };
+}
+
+// --- preservation checks ----------------------------------------------------------
+
+const BREAK_TAG_RE = /<break\b[^>]*>/gi;
+const GREEK_ARABIC_RE = /[\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]{2,}/gu;
+const BRAND_RE = /(Magical Crete|Explore Crete|Stay Safe Offline)/g;
+// A stop title's leading code, e.g. "AKZ1a-PS" or "API5c".
+const LEADING_CODE_RE = /^([A-Z][A-Z0-9]{1,}[A-Za-z0-9-]*)\b/;
+
+function requiredPieces(source: string) {
+  const pieces: string[] = [];
+  for (const m of String(source || '').matchAll(BREAK_TAG_RE)) pieces.push(m[0]);
+  for (const m of String(source || '').matchAll(GREEK_ARABIC_RE)) pieces.push(m[0]);
+  for (const m of String(source || '').matchAll(BRAND_RE)) pieces.push(m[0]);
+  return Array.from(new Set(pieces));
+}
+
+// Everything here is mechanical: a break tag, a word in Greek/Arabic script, a brand name,
+// or the stop's own code. Anything found missing is either corrected (one follow-up call)
+// or flagged for the narrator. A person's name in Latin letters can only be protected by
+// the instruction itself — that is stated plainly to the narrator rather than pretended
+// to be verified.
+function preservationProblem(item: any, text: string) {
+  const missing = requiredPieces(item.source).filter((p) => !text.includes(p));
+  if (item.kind === 'stop' && (item.field === 'name' || item.field === 'segment_title')) {
+    const codeMatch = String(item.source || '').match(LEADING_CODE_RE);
+    if (codeMatch && !text.startsWith(codeMatch[1])) missing.push(codeMatch[1]);
+  }
+  return missing;
+}
+
+// --- one batch --------------------------------------------------------------------
+
+async function polishBatch({ base44, prompt, batch, glossary, protectedWords, retryLimit }: any) {
+  // Every protected term is swapped for a marker before it is sent, and swapped back
+  // afterwards — the same mechanism the raw translation already uses, so a term cannot be
+  // "translated" by accident. `restore` is per text because the markers are numbered per text.
+  const prepared = batch.map((b: any) => {
+    const brand = protectPhrases(b.current);
+    const dict = protectDictionaryWords(brand.protectedText, protectedWords || []);
+    return {
+      ...b,
+      protectedRaw: dict.protectedText,
+      restore: (s: string) => dict.restore(brand.restore(s)),
+    };
+  });
+
+  const ask = async (subset: any[], extraNote = '') => {
+    const body = buildBatchPrompt(extraNote ? `${prompt}\n${extraNote}` : prompt, subset, glossary, protectedWords);
+    return callClaude(base44, body);
+  };
+
+  const apply = (subset: any[], answer: any) => {
+    const byKey = new Map<string, string>();
+    for (const it of answer.items || []) {
+      if (it?.key && typeof it.text === 'string') byKey.set(String(it.key), it.text);
+    }
+    const done: any[] = [];
+    const failed: any[] = [];
+    for (const b of subset) {
+      const raw = byKey.get(b.key);
+      const restored = raw == null ? '' : b.restore(String(raw)).trim();
+      if (!nonEmpty(restored) || findLeftoverMarkers(restored).length > 0) {
+        failed.push({ item: b, reason: 'the polished text came back empty or incomplete' });
+        continue;
+      }
+      done.push({ item: b, text: restored });
+    }
+    return { done, failed };
+  };
+
+  // Attempt 1, then (on failure) halves, then the texts on their own — each text gets at
+  // most `retryLimit` attempts, and a text that still fails keeps its raw translation.
+  const attempt = async (subset: any[], attemptNo: number, note = ''): Promise<{ done: any[]; failed: any[] }> => {
+    try {
+      const answer = await ask(subset, note);
+      const { done, failed } = apply(subset, answer);
+      if (failed.length === 0) return { done, failed, terms: answer.terms || [] };
+      if (subset.length === 1 || attemptNo >= retryLimit) {
+        return { done, failed: failed.map((f: any) => ({ item: f.item, reason: f.reason })), terms: answer.terms || [] };
+      }
+      // Split the batch: the texts that came back fine are kept, the rest retried smaller.
+      const retried = await attempt(failed.map((f: any) => f.item), attemptNo + 1);
+      return { done: [...done, ...retried.done], failed: retried.failed, terms: answer.terms || [] };
+    } catch (err: any) {
+      if (subset.length > 1 && attemptNo < retryLimit) {
+        const mid = Math.ceil(subset.length / 2);
+        const a = await attempt(subset.slice(0, mid), attemptNo + 1);
+        const b = await attempt(subset.slice(mid), attemptNo + 1);
+        return { done: [...a.done, ...b.done], failed: [...a.failed, ...b.failed], terms: [] };
+      }
+      return { done: [], failed: subset.map((s: any) => ({ item: s, reason: String(err?.message || 'the polish call failed') })), terms: [] };
+    }
+  };
+
+  const first = await attempt(prepared, 0);
+
+  // One correction pass for anything whose protected pieces came back altered — a missing
+  // break tag or a mangled stop code is a real defect, not a matter of taste.
+  const corrections: any[] = [];
+  const kept: any[] = [];
+  for (const d of first.done) {
+    const missing = preservationProblem(d.item, d.text);
+    if (missing.length === 0) { kept.push(d); continue; }
+    corrections.push({ ...d, missing });
+  }
+  const stillBad: any[] = [];
+  if (corrections.length > 0) {
+    const note = `CORRECTION NEEDED: these exact pieces were lost or altered and must appear unchanged, character for character: ${corrections
+      .flatMap((c: any) => c.missing)
+      .join(', ')}. Keep the stop code at the very start of a title, and keep every <break …> tag exactly where it was.`;
+    const fixItems = corrections.map((c: any) => c.item);
+    const fixed = await attempt(fixItems, 0, note);
+    const fixedByKey = new Map(fixed.done.map((d: any) => [d.item.key, d.text]));
+    for (const c of corrections) {
+      const candidate = fixedByKey.get(c.item.key);
+      if (candidate && preservationProblem(c.item, candidate).length === 0) {
+        kept.push({ item: c.item, text: candidate });
+      } else {
+        // Keep what we have — it is a real translation — but the narrator is told to check it.
+        stillBad.push({ item: c.item, text: c.text });
+      }
+    }
+    void note;
+  }
+
+  return {
+    done: [...kept, ...stillBad],
+    flagged: stillBad.map((s: any) => s.item.key),
+    failed: first.failed,
+    terms: first.terms || [],
+  };
+}
+
+// --- writing results back ----------------------------------------------------------
+
+function batchOf(items: any[]) {
+  const out: any[] = [];
+  let chars = 0;
+  for (const it of items) {
+    const size = String(it.source || '').length + String(it.current || '').length;
+    if (out.length > 0 && (out.length >= MAX_ITEMS_PER_CALL || chars + size > MAX_CHARS_PER_CALL)) break;
+    out.push(it);
+    chars += size;
+  }
+  return out;
+}
+
+function writeResults(walk: any, done: any[]) {
+  const next = { ...walk };
+  const waypoints = (walk.waypoints || []).map((wp: any) => ({ ...wp }));
+  const byUid = new Map<string, any>();
+  (walk.waypoints || []).forEach((wp: any, i: number) => byUid.set(stopUid(wp, i), { wp, i }));
+
+  const written: any[] = [];
+  const skipped: any[] = [];
+
+  for (const { item, text } of done) {
+    if (item.kind === 'tour') {
+      if (String(next[item.field] ?? '') !== String(item.current ?? '')) { skipped.push(item); continue; }
+      next[item.field] = text;
+      written.push(item);
+      continue;
+    }
+    const found = byUid.get(item.uid);
+    if (!found) { skipped.push(item); continue; }
+    const wp = waypoints[found.i];
+    if (item.kind === 'caption') {
+      const captions = Array.isArray(wp.image_captions) ? [...wp.image_captions] : [];
+      if (String(captions[item.captionIndex] ?? '') !== String(item.current ?? '')) { skipped.push(item); continue; }
+      captions[item.captionIndex] = text;
+      wp.image_captions = captions;
+      written.push(item);
+      continue;
+    }
+    if (String(wp[item.field] ?? '') !== String(item.current ?? '')) { skipped.push(item); continue; }
+    wp[item.field] = text;
+    written.push(item);
+  }
+
+  next.waypoints = waypoints;
+  return { walk: next, written, skipped };
+}
+
+// --- actions ----------------------------------------------------------------------
+
+export default async function(req) {
+  try {
+    const base44 = wrapClientWithRetry(createClientFromRequest(req));
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || 'state');
+    const actor = await resolveActor(base44, body);
+    if (!actor) return Response.json({ error: 'Not authorized' }, { status: 403 });
+
+    // --- admin settings -----------------------------------------------------------
+    // The version history behind the settings page: every save keeps its row, so an admin
+    // can always see what changed, when, and by whom — and the wording that produced any
+    // past polish is never lost.
+    if (action === 'settings_history') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const scope = String(body?.scope || 'general');
+      const language = String(body?.language || '');
+      const rows = await base44.asServiceRole.entities.PolishInstruction.filter({ scope });
+      const list = (Array.isArray(rows) ? rows : (rows?.items || []))
+        .filter((r: any) => String(r.language || '') === language)
+        .sort((a: any, b: any) => (Number(b.version) || 0) - (Number(a.version) || 0))
+        .slice(0, 20)
+        .map((r: any) => ({
+          id: r.id,
+          version: r.version,
+          is_current: r.is_current !== false,
+          updated_by_email: r.updated_by_email,
+          created_date: r.created_date,
+        }));
+      return Response.json({ rows: list });
+    }
+
+    if (action === 'settings_get' || action === 'settings_save') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      if (action === 'settings_get') {
+        const instruction = await loadInstruction(base44, String(body?.language || 'German'));
+        return Response.json({
+          general: instruction.generalRow?.text || '',
+          general_version: instruction.generalRow?.version || 0,
+          rules: instruction.rulesRow?.text || '',
+          rules_version: instruction.rulesRow?.version || 0,
+          notes: instruction.notesRow?.text || '',
+          notes_version: instruction.notesRow?.version || 0,
+          settings: instruction.settings,
+          defaults: {
+            general: DEFAULT_GENERAL_INSTRUCTION,
+            rules: DEFAULT_LANGUAGE_RULES[String(body?.language || 'German')] || DEFAULT_FALLBACK_RULES,
+            settings: DEFAULT_SETTINGS,
+          },
+        });
+      }
+
+      const scope = String(body?.scope || '');
+      if (!['general', 'rules', 'notes', 'settings'].includes(scope)) {
+        return Response.json({ error: 'Unknown settings section.' }, { status: 400 });
+      }
+      const language = scope === 'rules' || scope === 'notes' ? String(body?.language || '').trim() : '';
+      if ((scope === 'rules' || scope === 'notes') && !language) {
+        return Response.json({ error: 'Choose a language first.' }, { status: 400 });
+      }
+
+      const existing = await base44.asServiceRole.entities.PolishInstruction.filter({ scope });
+      const list = (Array.isArray(existing) ? existing : (existing?.items || []))
+        .filter((r: any) => String(r.language || '') === language);
+      const topVersion = list.reduce((max: number, r: any) => Math.max(max, Number(r.version) || 0), 0);
+
+      await base44.asServiceRole.entities.PolishInstruction.bulkUpdate(
+        list.filter((r: any) => r.is_current !== false).map((r: any) => ({ id: r.id, is_current: false })),
+      ).catch(() => {});
+
+      const row: any = {
+        scope,
+        language,
+        is_current: true,
+        is_default: body?.restore_default === true,
+        version: topVersion + 1,
+        updated_by_email: String(body?.email || '').toLowerCase() || undefined,
+      };
+      if (scope === 'settings') {
+        row.max_credits = Number(body?.max_credits ?? DEFAULT_SETTINGS.max_credits);
+        row.credits_per_call = Number(body?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call);
+        row.retry_limit = Number(body?.retry_limit ?? DEFAULT_SETTINGS.retry_limit);
+      } else {
+        row.text = String(body?.text ?? '');
+      }
+      const saved = await base44.asServiceRole.entities.PolishInstruction.create(row);
+      return Response.json({ ok: true, row: saved });
+    }
+
+    // --- everything else needs the tour --------------------------------------------
+    const walkId = String(body?.walkId || '');
+    if (!walkId) return Response.json({ error: 'walkId is required' }, { status: 400 });
+
+    const target = await loadTranslationTarget(base44, actor, walkId);
+    if (!target.ok) return Response.json({ error: target.error }, { status: target.status });
+    const clone = target.cloneWalk;
+    if (!clone) return Response.json({ error: 'Tour not found.' }, { status: 404 });
+    if (!clone.clone_of) {
+      return Response.json({ error: 'Only a translation clone is polished — the English master is never changed.' }, { status: 400 });
+    }
+    const master = target.masterWalk || null;
+    const language = String(clone.target_language || 'English');
+
+    let row = await loadRow(base44, clone.id);
+    const instruction = await loadInstruction(base44, language);
+
+    if (action === 'state') {
+      return Response.json({ row, settings: instruction.settings, model: POLISH_MODEL, instructionVersion: instruction.version });
+    }
+
+    // --- unlock (admin) ------------------------------------------------------------
+    if (action === 'unlock') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      if (row?.tour_reviewed) {
+        row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          tour_reviewed: false,
+          tour_reviewed_at: '',
+        });
+      }
+      if (clone.finished === true) {
+        await base44.asServiceRole.entities.Walk.update(clone.id, { finished: false });
+      }
+      return Response.json({ ok: true, row });
+    }
+
+    // --- review ticks ---------------------------------------------------------------
+    if (action === 'set_reviewed') {
+      if (!row) row = await base44.asServiceRole.entities.TranslationPolish.create({
+        walk_id: clone.id,
+        language,
+        status: 'idle',
+        stops: [],
+        glossary: [],
+        pending: [],
+      });
+      const now = new Date().toISOString();
+      if (String(body?.kind) === 'stop') {
+        const uid = String(body?.uid || '');
+        const items = collectTexts(clone, master);
+        const any = items.find((it) => it.uid === uid);
+        const stops = Array.isArray(row.stops) ? [...row.stops] : [];
+        const entry = ensureStopRow({ stops }, uid, any?.index ?? 0, any?.label || '');
+        entry.reviewed = body?.reviewed === true;
+        entry.reviewed_at = entry.reviewed ? now : '';
+        row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, { stops });
+      } else {
+        row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          tour_reviewed: body?.reviewed === true,
+          tour_reviewed_at: body?.reviewed === true ? now : '',
+        });
+      }
+      return Response.json({ ok: true, row });
+    }
+
+    // --- estimate -------------------------------------------------------------------
+    if (action === 'estimate' || action === 'start') {
+      if (clone.finished === true) {
+        throw new UserFacingError('This translation has been handed to the Admin. It can only be polished again once an Admin unlocks it.');
+      }
+      if (row?.tour_reviewed) {
+        throw new UserFacingError('This tour is marked as reviewed. It can only be polished again once an Admin unlocks it.');
+      }
+      if (row?.status === 'running' && action === 'start') {
+        return Response.json({ ok: true, row, resumed: true, settings: instruction.settings });
+      }
+
+      const scope = String(body?.scope || 'all');
+      const includeKeys = new Set<string>(Array.isArray(body?.includeKeys) ? body.includeKeys.map(String) : []);
+      const allItems = collectTexts(clone, master);
+
+      let candidates = allItems;
+      if (scope.startsWith('stop:')) {
+        const uid = scope.slice(5);
+        candidates = allItems.filter((it) => it.uid === uid);
+      }
+
+      const humanEdited: string[] = [];
+      const reviewedSkipped: string[] = [];
+      const toDo = candidates.filter((it) => {
+        if (includeKeys.has(it.key)) return true;
+        const polished = polishedFor(row, it);
+        if (polished != null && String(polished) !== String(it.current)) {
+          humanEdited.push(it.key);
+          return false;
+        }
+        const stop = it.uid ? stopRow(row, it.uid) : null;
+        if (stop?.reviewed) {
+          reviewedSkipped.push(it.key);
+          return false;
+        }
+        return true;
+      });
+
+      const calls = Math.ceil(toDo.length / MAX_ITEMS_PER_CALL);
+      const estimate = {
+        texts: toDo.length,
+        calls,
+        credits: calls * Number(instruction.settings.credits_per_call || 1),
+        humanEdited: humanEdited.length,
+        reviewed: reviewedSkipped.length,
+        skippedKeys: [...humanEdited, ...reviewedSkipped],
+      };
+
+      if (action === 'estimate') {
+        return Response.json({ ok: true, estimate, settings: instruction.settings });
+      }
+
+      if (toDo.length === 0) {
+        throw new UserFacingError('There is nothing to polish here — every text is either already polished or left alone because it was edited or reviewed.');
+      }
+
+      // Snapshot the raw translation the FIRST time each text is polished. A re-polish
+      // never touches an existing raw value, so "switch back to raw" always means the
+      // machine translation.
+      const nextRow: any = row ? { ...row } : {
+        walk_id: clone.id,
+        language,
+        stops: [],
+        glossary: [],
+        pending: [],
+        texts_total: 0,
+        texts_polished: 0,
+        texts_failed: 0,
+        calls: 0,
+        estimated_credits: 0,
+      };
+      nextRow.raw = { ...(nextRow.raw || {}) };
+      nextRow.polished = { ...(nextRow.polished || {}) };
+      nextRow.stops = Array.isArray(nextRow.stops) ? [...nextRow.stops] : [];
+
+      for (const it of toDo) {
+        if (it.kind === 'tour') {
+          if (nextRow.raw[it.field] == null) nextRow.raw[it.field] = it.current;
+          continue;
+        }
+        const stop = ensureStopRow(nextRow, it.uid, it.index, it.label);
+        stop.raw = { ...(stop.raw || {}) };
+        if (it.kind === 'caption') {
+          const captions = Array.isArray(stop.raw.captions) ? [...stop.raw.captions] : [];
+          if (captions[it.captionIndex] == null) captions[it.captionIndex] = it.current;
+          stop.raw.captions = captions;
+        } else if (stop.raw[it.field] == null) {
+          stop.raw[it.field] = it.current;
+        }
+      }
+
+      nextRow.status = 'running';
+      nextRow.scope = scope;
+      nextRow.pending = toDo.map((it) => it.key);
+      nextRow.texts_total = toDo.length;
+      nextRow.texts_polished = 0;
+      nextRow.texts_failed = 0;
+      nextRow.calls = 0;
+      nextRow.estimated_credits = 0;
+      nextRow.credits_per_call = Number(instruction.settings.credits_per_call || 1);
+      nextRow.max_credits = Number(instruction.settings.max_credits || DEFAULT_SETTINGS.max_credits);
+      nextRow.retry_limit = Number(instruction.settings.retry_limit || DEFAULT_SETTINGS.retry_limit);
+      nextRow.instruction_version = instruction.version;
+      nextRow.model = POLISH_MODEL;
+      nextRow.started_at = new Date().toISOString();
+      nextRow.finished_at = '';
+      nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';
+      nextRow.skipped_human_edits = [...humanEdited, ...reviewedSkipped];
+      nextRow.last_error = '';
+
+      const saved = row
+        ? await base44.asServiceRole.entities.TranslationPolish.update(row.id, nextRow)
+        : await base44.asServiceRole.entities.TranslationPolish.create(nextRow);
+
+      return Response.json({ ok: true, row: saved, estimate, settings: instruction.settings });
+    }
+
+    // --- run one batch ---------------------------------------------------------------
+    if (action === 'run') {
+      if (!row) return Response.json({ error: 'Nothing is being polished.' }, { status: 400 });
+      if (row.status !== 'running') {
+        return Response.json({ ok: true, row, finished: true });
+      }
+      if (Number(row.calls || 0) * Number(row.credits_per_call || 1) >= Number(row.max_credits || DEFAULT_SETTINGS.max_credits)) {
+        const paused = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          status: 'paused_cap',
+          finished_at: new Date().toISOString(),
+        });
+        return Response.json({ ok: true, row: paused, pausedByCap: true });
+      }
+
+      const pendingKeys = Array.isArray(row.pending) ? row.pending : [];
+      if (pendingKeys.length === 0) {
+        const finished = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          status: Number(row.texts_failed || 0) > 0 ? 'partial' : 'complete',
+          finished_at: new Date().toISOString(),
+        });
+        return Response.json({ ok: true, row: finished, finished: true });
+      }
+
+      const allItems = collectTexts(clone, master);
+      const byKey = new Map(allItems.map((it) => [it.key, it]));
+      // A text whose waypoint has since been deleted, or that is empty now, is dropped
+      // rather than retried forever.
+      const liveItems = pendingKeys.map((k: string) => byKey.get(k)).filter(Boolean);
+      const dropped = pendingKeys.filter((k: string) => !byKey.get(k));
+
+      if (liveItems.length === 0) {
+        const finished = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          pending: [],
+          status: Number(row.texts_failed || 0) > 0 ? 'partial' : 'complete',
+          finished_at: new Date().toISOString(),
+        });
+        return Response.json({ ok: true, row: finished, finished: true });
+      }
+
+      const batch = batchOf(liveItems);
+      // A dictionary that could not be read is reported to the narrator, never silently
+      // trusted: `null` means LinguaGloss was unreachable, `[]` means it is genuinely empty.
+      const dictionary = await fetchPronunciationWords().catch(() => null);
+      const protectedWords = dictionary || [];
+      const protectionUnavailable = dictionary === null;
+
+      const outcome = await polishBatch({
+        base44,
+        prompt: instruction.prompt,
+        batch,
+        glossary: row.glossary || [],
+        protectedWords,
+        retryLimit: Number(row.retry_limit || DEFAULT_SETTINGS.retry_limit),
+      });
+
+      // Write the results against a FRESH read of the clone, so a narrator editing while a
+      // batch is running can never have their correction overwritten.
+      const fresh = await base44.asServiceRole.entities.Walk.get(clone.id);
+      const { walk: updatedWalk, written, skipped } = writeResults(fresh || clone, outcome.done);
+      if (written.length > 0) {
+        await base44.asServiceRole.entities.Walk.update(clone.id, { waypoints: updatedWalk.waypoints, ...Object.fromEntries(
+          written.filter((it) => it.kind === 'tour').map((it) => [it.field, updatedWalk[it.field]]),
+        ) });
+      }
+
+      // Bookkeeping: what was written, what failed, what is left, and the glossary the
+      // later batches will be given.
+      const nextRow: any = { ...row };
+      nextRow.polished = { ...(nextRow.polished || {}) };
+      nextRow.previous = { ...(nextRow.previous || {}) };
+      nextRow.stops = Array.isArray(nextRow.stops) ? [...nextRow.stops] : [];
+
+      const writtenKeys = new Set(written.map((it) => it.key));
+      const failedKeys = new Set(outcome.failed.map((f: any) => f.item.key));
+      const flagged = new Set(outcome.flagged || []);
+      const textByKey = new Map(outcome.done.map((d: any) => [d.item.key, d.text]));
+
+      for (const it of batch) {
+        if (!writtenKeys.has(it.key)) continue;
+        const text = textByKey.get(it.key);
+        if (it.kind === 'tour') {
+          if (nextRow.polished[it.field] != null) nextRow.previous[it.field] = it.current;
+          nextRow.polished[it.field] = text;
+          continue;
+        }
+        const stop = ensureStopRow(nextRow, it.uid, it.index, it.label);
+        stop.polished = { ...(stop.polished || {}) };
+        stop.previous = { ...(stop.previous || {}) };
+        if (it.kind === 'caption') {
+          const pol = Array.isArray(stop.polished.captions) ? [...stop.polished.captions] : [];
+          const prev = Array.isArray(stop.previous.captions) ? [...stop.previous.captions] : [];
+          if (pol[it.captionIndex] != null) prev[it.captionIndex] = it.current;
+          pol[it.captionIndex] = text;
+          stop.polished.captions = pol;
+          stop.previous.captions = prev;
+        } else {
+          if (stop.polished[it.field] != null) stop.previous[it.field] = it.current;
+          stop.polished[it.field] = text;
+        }
+        stop.needs_review = flagged.has(it.key);
+        stop.not_polished = false;
+        stop.error = '';
+      }
+
+      for (const f of outcome.failed) {
+        const it = f.item;
+        if (it.kind === 'tour') continue;
+        const stop = ensureStopRow(nextRow, it.uid, it.index, it.label);
+        stop.not_polished = true;
+        stop.error = f.reason;
+      }
+      for (const f of outcome.failed) {
+        if (f.item.kind === 'tour') {
+          nextRow.last_error = `${TOUR_LABELS[f.item.field] || f.item.field}: ${f.reason}`;
+        }
+      }
+
+      const handled = new Set<string>([...writtenKeys, ...failedKeys]);
+      nextRow.pending = pendingKeys.filter((k: string) => !handled.has(k));
+      // Anything dropped (its stop is gone) simply leaves the queue.
+      nextRow.pending = nextRow.pending.filter((k: string) => !dropped.includes(k));
+      nextRow.texts_polished = Number(row.texts_polished || 0) + written.length;
+      nextRow.texts_failed = Number(row.texts_failed || 0) + outcome.failed.length;
+      nextRow.calls = Number(row.calls || 0) + 1;
+      nextRow.credits_per_call = Number(row.credits_per_call || 1);
+      nextRow.estimated_credits = nextRow.calls * nextRow.credits_per_call;
+
+      if (skipped.length > 0) {
+        nextRow.skipped_human_edits = Array.from(new Set([...(nextRow.skipped_human_edits || []), ...skipped.map((s: any) => s.key)]));
+        nextRow.pending = nextRow.pending.filter((k: string) => !skipped.some((s: any) => s.key === k));
+      }
+
+      const terms = (outcome.terms || []).filter((t: any) => t?.source && t?.target);
+      if (terms.length > 0) {
+        const merged = [...(nextRow.glossary || [])];
+        for (const t of terms) {
+          const existing = merged.find((g: any) => String(g.source).toLowerCase() === String(t.source).toLowerCase());
+          if (existing) existing.target = t.target;
+          else merged.push({ source: String(t.source), target: String(t.target) });
+        }
+        nextRow.glossary = merged.slice(0, 120);
+      }
+
+      let finished = false;
+      if (nextRow.pending.length === 0) {
+        nextRow.status = nextRow.texts_failed > 0 ? 'partial' : 'complete';
+        nextRow.finished_at = new Date().toISOString();
+        finished = true;
+      } else if (nextRow.estimated_credits >= Number(row.max_credits || DEFAULT_SETTINGS.max_credits)) {
+        nextRow.status = 'paused_cap';
+        nextRow.finished_at = new Date().toISOString();
+        finished = true;
+      }
+
+      const saved = await base44.asServiceRole.entities.TranslationPolish.update(row.id, nextRow);
+      return Response.json({
+        ok: true,
+        row: saved,
+        finished,
+        protectionUnavailable,
+        progress: {
+          polished: saved.texts_polished,
+          total: saved.texts_total,
+          remaining: saved.pending.length,
+          label: batch[0]?.label || '',
+        },
+      });
+    }
+
+    // --- revert (undo a re-polish) ----------------------------------------------------
+    if (action === 'revert') {
+      if (!row) return Response.json({ error: 'There is no polish to undo.' }, { status: 400 });
+      const fresh = await base44.asServiceRole.entities.Walk.get(clone.id);
+      const walk = { ...(fresh || clone) };
+      const waypoints = (walk.waypoints || []).map((wp: any) => ({ ...wp }));
+      const byUid = new Map<string, number>();
+      (walk.waypoints || []).forEach((wp: any, i: number) => byUid.set(stopUid(wp, i), i));
+
+      let restored = 0;
+      if (row.previous) {
+        for (const [field, value] of Object.entries(row.previous)) {
+          if (value == null) continue;
+          walk[field] = value;
+          restored += 1;
+        }
+      }
+      for (const stop of row.stops || []) {
+        const idx = byUid.get(stop.uid);
+        if (idx == null) continue;
+        const wp = waypoints[idx];
+        for (const [field, value] of Object.entries(stop.previous || {})) {
+          if (value == null) continue;
+          if (field === 'captions') {
+            wp.image_captions = value as string[];
+          } else {
+            wp[field] = value;
+          }
+          restored += 1;
+        }
+      }
+      walk.waypoints = waypoints;
+      if (restored > 0) {
+        await base44.asServiceRole.entities.Walk.update(clone.id, {
+          waypoints: walk.waypoints,
+          ...Object.fromEntries(Object.entries(row.previous || {}).map(([k, v]) => [k, v])),
+        });
+      }
+      const saved = await base44.asServiceRole.entities.TranslationPolish.update(row.id, { previous: {}, stops: (row.stops || []).map((s: any) => ({ ...s, previous: {} })) });
+      return Response.json({ ok: true, row: saved, restored });
+    }
+
+    return Response.json({ error: 'Unknown action.' }, { status: 400 });
+  } catch (error) {
+    return internalError('polishTranslation', error);
+  }
+}

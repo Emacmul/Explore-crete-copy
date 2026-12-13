@@ -18,6 +18,8 @@ import FitParser from 'fit-file-parser';
 import WalkingCloneWaypointEditor from '@/components/admin/WalkingCloneWaypointEditor';
 import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
 import TourDisplayToggles from '@/components/admin/TourDisplayToggles';
+import PolishReviewPanel from '@/components/admin/PolishReviewPanel';
+import useTourPolish from '@/hooks/useTourPolish';
 import DrivingTourWaypointEditor from './DrivingTourWaypointEditor';
 import DrivingTourExportPanel from './DrivingTourExportPanel';
 import TourSimulator from './TourSimulator';
@@ -369,6 +371,11 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // straight to that location, exactly like its own "Jump to location…") and hands back
   // through onJumpRequestHandled so the same button can be clicked again later.
   const [simulatorJumpIndex, setSimulatorJumpIndex] = useState(null);
+  // Claude polish (2026-12-13): this clone's polish record — the raw machine translation,
+  // what the polish last wrote, the glossary and the review state. Loaded once per tour and
+  // refreshed after every polish, review tick or unlock. A master tour has none, and asking
+  // for one is pointless (the English original is never polished).
+  const { polishRow, refreshPolish, setStopReviewed } = useTourPolish(form);
   const [interests, setInterests] = useState(DEFAULT_INTERESTS);
   const [editingInterests, setEditingInterests] = useState(false);
   const [newInterest, setNewInterest] = useState('');
@@ -1409,6 +1416,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
     ...(showTrailTab ? [{ id: 'trail', label: 'Route Path (GPS)' }] : []),
     ...(!isNarrator || (form.clone_of && !isDrivingAudioTour) ? [{ id: 'waypoints', label: `Waypoints${form.waypoints.length ? ` (${form.waypoints.length})` : ''}` }] : []),
     ...(isDrivingAudioTour ? [{ id: 'narrate', label: 'Narration & Simulate' }] : []),
+    // Claude polish (2026-12-13): a translation clone gets its own review screen — the
+    // English original, the polished text, the raw text folded away, and the Reviewed tick.
+    ...(form.clone_of ? [{ id: 'polish', label: 'Polish & review' }] : []),
     { id: 'preview', label: 'Preview' },
   ];
   const isFullWidthTab = activeTab === 'preview' || activeTab === 'narrate';
@@ -2325,7 +2335,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
         {activeTab === 'waypoints' && (
           <div className="space-y-4">
             {form.clone_of && !isDrivingAudioTour ? (
-              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} />
+              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} />
             ) : (
               // Per Enda (2026-11-23): a Walk/Hike now uses the SAME Waypoints editor as a
               // WalkAbout and a DriveAbout — waypoint role, segment number, location code,
@@ -2354,6 +2364,8 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 // Master's own waypoints: an RTL clone shows each stop's English original
                 // beside the translation box — see WaypointEnglishReference.
                 masterWaypoints={masterWalk?.waypoints || null}
+                polishStops={polishRow?.stops || []}
+                onStopReviewed={setStopReviewed}
                 onOpenSimulator={isDrivingAudioTour ? (rawIndex) => {
                   setSimulatorJumpIndex(rawIndex);
                   setActiveTab('narrate');
@@ -2378,6 +2390,18 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             )}
             <SaveButton onSave={triggerSave} saving={saving} canSave={canSave} />
           </div>
+        )}
+
+        {activeTab === 'polish' && form.clone_of && (
+          <PolishReviewPanel
+            walk={form}
+            set={set}
+            masterWalk={masterWalk}
+            polishRow={polishRow}
+            onRefresh={refreshPolish}
+            isAdmin={!isNarrator}
+            disabled={!!form.finished}
+          />
         )}
 
         {activeTab === 'preview' && (

@@ -15,6 +15,7 @@ import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage
 import WaypointPhotoGrid from './WaypointPhotoGrid';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import WaypointEnglishReference from './WaypointEnglishReference';
+import StopPolishReview from '@/components/admin/StopPolishReview';
 import WaypointPhotoThumbs from '@/components/walks/WaypointPhotoThumbs';
 import { base44 } from '@/api/base44Client';
 import AudioTriggerFields from './AudioTriggerFields';
@@ -265,7 +266,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1089,6 +1090,26 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
 
                 {expanded === index && (
                   <div className="px-4 pb-4 border-t border-slate-600 pt-4 space-y-3">
+                    {/* Claude polish (2026-12-13): Reviewed tick, the raw machine
+                        translation folded away, and a way to put one text back. Only
+                        appears once this stop actually has a polish record. */}
+                    {polishStops.some((s) => s.uid === wp.waypoint_uid) && (
+                      <StopPolishReview
+                        waypoint={wp}
+                        stopRow={polishStops.find((s) => s.uid === wp.waypoint_uid) || null}
+                        titleField={wp.segment_title ? 'segment_title' : 'name'}
+                        onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
+                        onUseRaw={(field, rawValue) => {
+                          if (field.startsWith('caption:')) {
+                            const captions = Array.isArray(wp.image_captions) ? [...wp.image_captions] : [];
+                            captions[Number(field.slice(8))] = rawValue;
+                            updateWaypoint(index, 'image_captions', captions);
+                            return;
+                          }
+                          updateWaypoint(index, field, rawValue);
+                        }}
+                      />
+                    )}
                     {isNarrator ? (
                       <>
                         {/* Read-only context for narrators */}
