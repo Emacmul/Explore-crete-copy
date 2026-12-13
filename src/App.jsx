@@ -11,6 +11,7 @@ import Narr from './pages/Narr';
 import DebugConsoleOverlay from './components/DebugConsoleOverlay';
 import UpdateAvailableToast from './components/UpdateAvailableToast';
 import ScreenWakeLock from './components/ScreenWakeLock';
+import SafetyConfirmationSync from './components/SafetyConfirmationSync';
 
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
@@ -107,6 +108,11 @@ function App() {
               actually driving a live tour on the front end. See ScreenWakeLock.jsx
               for the full explanation. */}
           <ScreenWakeLock />
+          {/* Sends safety acknowledgements that were made with no connection (2026-12-13).
+              Global for the same reason: a customer confirms at a trailhead, then closes
+              the app long before a signal comes back — the retry cannot live only on the
+              tour screen. See SafetyConfirmationSync.jsx. */}
+          <SafetyConfirmationSync />
         </QueryClientProvider>
       </AuthProvider>
     </LanguageProvider>

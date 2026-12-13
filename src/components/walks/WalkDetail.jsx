@@ -22,8 +22,8 @@ import WalkPaywall from './WalkPaywall';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { useOfflineWalks } from '../offline/useOfflineWalks';
 import { useAuth } from '@/lib/AuthContext';
-import { base44 } from '@/api/base44Client';
 import { getDeviceId } from '@/lib/deviceId';
+import { recordSafetyConfirmation, queueSafetyConfirmation, newClientRef } from '@/lib/safetyConfirmationQueue';
 
 const difficultyColors = {
   easy: 'bg-green-100 text-green-700',
@@ -91,7 +91,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
   // Admin/narrator preview bypasses the Start gate entirely (see previewMode above).
   const effectiveStarted = started || previewMode;
   const { t } = useLanguage();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { isDownloaded } = useOfflineWalks();
   const savedOffline = isDownloaded(walk.id, walk._active_lang);
 
@@ -139,31 +139,38 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
     }
   }, [started]);
 
-  const handleConfirmSafety = async () => {
+  const handleConfirmSafety = () => {
     if (safetyConfirmed || confirmSubmitting) return;
     setConfirmSubmitting(true);
-    try {
-      // Only the tour identity and the language being read are sent — the server reads
-      // the tour's own code, name and safety-notes text from the database itself, so the
-      // stored record can never be a client-forged "confirmed text" (2026-09-25 review,
-      // "safety record can be falsified").
-      await base44.functions.invoke('logSafetyConfirmation', {
-        token,
-        walk_id: walk.id,
-        active_lang: walk._active_lang || 'English',
-        device_id: getDeviceId(),
-      });
-    } catch (err) {
-      // Best-effort, same principle as sessionHeartbeat/sessionEnd elsewhere in this app:
-      // someone reading this at a remote trailhead may have no signal at all — exactly why
-      // "Stay Safe Offline" exists — so a failed log write must never trap them here,
-      // unable to start their tour. The confirmation itself still counts locally; only the
-      // database record is at risk if this one request never reaches the server.
-      console.error('Failed to log safety confirmation (proceeding anyway):', err);
-    } finally {
-      setConfirmSubmitting(false);
-      setSafetyConfirmed(true);
-    }
+    // Only the tour identity, the language being read and which downloaded version this is
+    // are sent — the server reads the tour's own code, name and safety-notes text (and the
+    // fingerprint of that text) from the pinned published version itself, so the stored
+    // record can never be a client-forged "confirmed text" (2026-09-25 review, "safety
+    // record can be falsified").
+    //
+    // `walk._active_id` is the exact published version this downloaded copy was made from,
+    // so a confirmation of an older version still points at that version's wording after a
+    // newer one is published.
+    const entry = {
+      client_ref: newClientRef(),
+      email: user?.email || '',
+      walk_id: walk._family_id || walk.id,
+      active_lang: walk._active_lang || 'English',
+      version_id: walk._active_id || '',
+      device_id: getDeviceId(),
+      confirmed_at: new Date().toISOString(),
+      captured_offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+    };
+    // Written to the device SYNCHRONOUSLY first, and only removed once the server accepts it
+    // (2026-12-13) — so the acknowledgement survives app closure, a restart and lost
+    // connectivity. That is also why the gate opens right away: someone at a trailhead with
+    // no signal must never wait on a request to start their downloaded tour.
+    queueSafetyConfirmation(entry);
+    setConfirmSubmitting(false);
+    setSafetyConfirmed(true);
+    // Sends now if there is a connection; otherwise it waits on the device for
+    // SafetyConfirmationSync to send when one returns. Never throws.
+    recordSafetyConfirmation(entry, token).catch(() => {});
   };
 
   // Start Walk/Start Tour needs BOTH: the tour saved offline (so it keeps working with no

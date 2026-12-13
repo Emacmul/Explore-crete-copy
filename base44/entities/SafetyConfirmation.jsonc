@@ -4,7 +4,7 @@
   "properties": {
     "buyer_email": {
       "type": "string",
-      "description": "Email of the customer who tapped Confirm on the walk's \"Before You Set Off\" safety notes (lowercased)."
+      "description": "Email of the customer who tapped Confirm on the walk's \"Before You Set Off\" safety notes (lowercased). Always resolved from the caller's WordPress token by the server, never from the request body."
     },
     "walk_id": {
       "type": "string",
@@ -18,18 +18,53 @@
       "type": "string",
       "description": "Snapshot of the walk's name at confirmation time, for support lookups."
     },
+    "language": {
+      "type": "string",
+      "description": "The narration language whose safety wording this customer was reading and confirmed (e.g. 'English', 'German'). Taken from the version record that was actually served, not from the request. Empty on rows written before this field existed."
+    },
+    "published_version_id": {
+      "type": "string",
+      "description": "The exact PublishedTour version id whose safety wording this record holds. Versions are immutable and never deleted, so this pins the record to the precise text the customer saw even after a newer version has been published. Empty when the confirmation was made against a legacy (pre-versions) tour record or an admin draft preview, where no immutable version exists."
+    },
+    "published_version_number": {
+      "type": "number",
+      "description": "The version_number of the pinned published version, for a human-readable 'confirmed version 3 of the German narration'. Empty when there is no pinned version (legacy tour or draft preview)."
+    },
     "safety_notes_snapshot": {
       "type": "string",
-      "description": "Snapshot of the exact safety_notes text shown to the customer at the moment they confirmed, so a later edit to the tour's safety notes can never be mistaken for what this specific customer actually saw and confirmed."
+      "description": "The exact safety_notes text shown to the customer at the moment they confirmed, so a later edit to the tour's safety notes can never be mistaken for what this specific customer actually saw and confirmed. Resolved server-side from the pinned published version (or the tour record for a legacy tour); when that field is blank the shared default safety text is stored instead, because that is what the screen actually displayed."
+    },
+    "safety_notes_fingerprint": {
+      "type": "string",
+      "description": "SHA-256 fingerprint of safety_notes_snapshot, formatted 'sha256:<hex>'. Computed server-side over the stored wording. Recomputing it over safety_notes_snapshot and comparing shows whether the stored text is still exactly what was recorded. Empty on rows written before this field existed."
     },
     "confirmed_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When the customer tapped Confirm."
+      "description": "When the customer actually tapped Confirm. For an offline confirmation this is the moment of the tap on the device (carried through the offline queue and stored as-is when synchronised); the server only rejects a value in the future."
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the server actually stored this record. For an online confirmation this is a moment after confirmed_at; for one made offline and synchronised later, the gap between the two is exactly how long the acknowledgement waited on the device. Empty on rows written before this field existed."
     },
     "device_id": {
       "type": "string",
       "description": "Device id this confirmation happened on, for support lookups."
+    },
+    "client_ref": {
+      "type": "string",
+      "description": "Random identifier generated on the device at the moment of the tap. A confirmation is written to the device's queue first and only removed once the server has accepted it, so a retried or repeated synchronisation can resend the same entry; the server treats an existing row with the same buyer_email + client_ref as already stored and writes nothing, so retries can never create duplicate records. Empty on rows written before this field existed."
+    },
+    "captured_offline": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when the customer confirmed with no connection and the acknowledgement was held on the device until it could be synchronised. False (or absent, on older rows) means it reached the server directly."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
     }
   },
   "required": [
