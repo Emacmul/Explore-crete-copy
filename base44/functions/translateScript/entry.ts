@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
 import { internalError } from '../../shared/internalError.ts';
 import { resolveActor } from '../../shared/backendActor.ts';
+import { loadTranslationTarget } from '../../shared/tourTranslationAccess.ts';
 import { callGroqWithKeyRotation } from '../../shared/groqKeyRotation.ts';
 import { translateWithGoogle } from '../../shared/googleTranslate.ts';
 import { protectPhrases, substituteTitleMentions } from '../../shared/protectedPhrases.ts';
@@ -117,6 +118,20 @@ export default async function(req) {
       return Response.json({ error: 'Not authorized' }, { status: 403 });
     }
 
+    // OWNERSHIP GATE (2026-12-13 security review). The tour this request is allowed to read
+    // is decided here, before any restricted content is fetched and before either
+    // translation engine is called — so a refused request costs nothing and returns
+    // nothing. A narrator reaches only their own editable, unsubmitted clone, and the
+    // original English master only through that clone; an Admin or Super Admin keeps the
+    // access they always had. See shared/tourTranslationAccess.ts, which any future
+    // translation facility reuses.
+    const translationTarget = await loadTranslationTarget(base44, actor, walkId);
+    if (!translationTarget.ok) {
+      return Response.json({ error: translationTarget.error }, { status: translationTarget.status });
+    }
+    const cloneWalk = translationTarget.cloneWalk;
+    const masterWalk = translationTarget.masterWalk;
+
     if (!titleOnly && !field && (!text || !text.trim())) {
       return Response.json({ error: 'Missing text to translate' }, { status: 400 });
     }
@@ -156,20 +171,8 @@ export default async function(req) {
     // ordinary script translation (titleOnly false) uses the SAME lookup to find this
     // clone's already-translated title (if the Tour Name box has one yet) and swap it in
     // wherever the master's English title is mentioned inside the script — see
-    // substituteTitleMentions below. Best-effort only: any failure here (bad/missing
-    // walkId, not actually a clone, etc.) just means neither feature activates for this
-    // call — it never blocks the translation the caller actually asked for, except for
-    // titleOnly mode, which has nothing else to translate if this fails.
-    let cloneWalk: any = null;
-    let masterWalk: any = null;
-    if (walkId) {
-      try {
-        cloneWalk = await base44.asServiceRole.entities.Walk.get(String(walkId));
-        if (cloneWalk?.clone_of) {
-          masterWalk = await base44.asServiceRole.entities.Walk.get(String(cloneWalk.clone_of));
-        }
-      } catch { /* best-effort — see comment above */ }
-    }
+    // substituteTitleMentions below. The clone and its master were resolved and
+    // ownership-checked above (loadTranslationTarget) — cloneWalk/masterWalk come from there.
 
     // ---- Photo captions (Enda, 2026-12-12) -----------------------------------------
     // The reference photos are Admin content shared by every language of a tour, but a
