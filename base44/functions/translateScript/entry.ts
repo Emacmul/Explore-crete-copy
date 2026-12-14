@@ -11,6 +11,7 @@ import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
 // (separate from the Groq rate-limit handling above, which is a different, third-party
 // 429) with a short backoff — see withEntityRetry.ts's own header comment.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
+import { splitTitleCode, codePrefixFor, titleWithCode } from '../../shared/titleCodes.ts';
 
 // Per Enda: some words/names in the English source script are deliberately written in
 // their OWN original script (Greek, Cyrillic, Arabic) rather than English, specifically
@@ -255,11 +256,18 @@ ${JSON.stringify(captions)}`,
         return Response.json({ error: 'Could not find the original tour to translate its stops from — is this actually a clone?' }, { status: 400 });
       }
       const isDrivingMaster = masterWalk.route_type === 'driving_audio_tour';
-      const stops = (masterWalk.waypoints || []).map((wp: any, index: number) => ({
-        index,
-        title: String((isDrivingMaster ? (wp.segment_title || wp.name) : (wp.name || wp.segment_title)) || '').trim(),
-        description: String(wp.description || '').trim(),
-      })).filter((s: any) => s.title || s.description);
+      // The stop code never goes to Groq or Google (see shared/titleCodes.ts): it is taken
+      // off here and put back exactly, character for character, on the way out. Enda's
+      // report (2026-12-14) — two AKZ stops lost their code in the Dutch test clone.
+      const stops = (masterWalk.waypoints || []).map((wp: any, index: number) => {
+        const title = String((isDrivingMaster ? (wp.segment_title || wp.name) : (wp.name || wp.segment_title)) || '').trim();
+        return {
+          index,
+          title: splitTitleCode(title).rest,
+          description: String(wp.description || '').trim(),
+          codePrefix: codePrefixFor(title, wp, isDrivingMaster),
+        };
+      }).filter((s: any) => s.title || s.description);
       if (stops.length === 0) {
         return Response.json({ translated_waypoints: [], next_index: 0, total: 0 });
       }
@@ -358,7 +366,8 @@ ${JSON.stringify(payload)}`,
         group.forEach((s: any, i: number) => {
           outWaypoints.push({
             index: s.index,
-            title: String(parsedStops[i]?.t ?? '').trim(),
+            // The code goes back on exactly as it came off — the engines never saw it.
+            title: titleWithCode(parsedStops[i]?.t, s.codePrefix),
             description: String(parsedStops[i]?.d ?? '').trim(),
           });
         });
@@ -534,6 +543,10 @@ ${JSON.stringify(payload)}`,
       });
     }
 
+    // A stop's own title carries its code at the front; no engine ever sees it (see
+    // shared/titleCodes.ts). Taken off here, put back just before the text is returned.
+    let stopCodePrefix = '';
+
     let sourceText: string;
     if (titleOnly) {
       const masterTitle = (masterWalk?.name || '').trim();
@@ -558,6 +571,12 @@ ${JSON.stringify(payload)}`,
         return Response.json({ error: `Could not find the original tour's ${fieldLabel(field, isWaypointField)} to translate from — is this actually a clone, and does the original have it filled in?` }, { status: 400 });
       }
       sourceText = masterFieldText;
+      if (isWaypointField && (field === 'name' || field === 'segment_title')) {
+        const masterWp = (masterWalk?.waypoints || [])[waypointIndex];
+        const isDrivingMaster = masterWalk?.route_type === 'driving_audio_tour';
+        stopCodePrefix = codePrefixFor(sourceText, masterWp, isDrivingMaster);
+        sourceText = splitTitleCode(sourceText).rest;
+      }
     } else {
       sourceText = text;
     }
@@ -770,6 +789,9 @@ ${promptText}`;
     // engines are done with the text — see protectedPhrases.ts. Applied to whichever path
     // actually ran, Groq or Google. Order doesn't matter — the two marker kinds never overlap.
     finalText = restoreDict(restoreTitle(restoreBrand(finalText)));
+
+    // The stop code goes back on exactly as it was taken off — no engine has ever seen it.
+    if (stopCodePrefix) finalText = titleWithCode(finalText, stopCodePrefix);
 
     // Any placeholder marker still present after the swap-back means the engine altered it
     // beyond recognition (see findLeftoverMarkers). Reported, never silently left in place:

@@ -6,6 +6,7 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { protectPhrases } from '../../shared/protectedPhrases.ts';
 import { protectDictionaryWords, findLeftoverMarkers } from '../../shared/pronunciationProtect.ts';
 import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import { splitTitleCode, codePrefixFor, titleWithCode, repairTitleCodes } from '../../shared/titleCodes.ts';
 import {
   DEFAULT_GENERAL_INSTRUCTION,
   DEFAULT_LANGUAGE_RULES,
@@ -128,9 +129,14 @@ function collectTexts(clone: any, master: any) {
     const mwp = masterByUid.get(uid) || masterWaypoints[index] || null;
     const label = String(wp?.segment_id || wp?.segment_title || wp?.name || `Stop ${index + 1}`);
 
-    // The stop's title — the code stays at the front and is checked again after polishing.
+    // The stop's title. Its code never reaches Claude (see shared/titleCodes.ts): it is
+    // taken off both the English original and the raw translation here, and put back
+    // exactly when the polished title is written. `current` stays the clone's real title,
+    // code and all, because that is what the "edited by hand" and concurrency checks
+    // compare against.
     const titleValue = String(wp?.[titleField] ?? '');
     if (nonEmpty(titleValue)) {
+      const masterTitle = String(mwp?.[titleField] ?? mwp?.name ?? '');
       items.push({
         key: `stop:${uid}:${titleField}`,
         kind: 'stop',
@@ -138,8 +144,11 @@ function collectTexts(clone: any, master: any) {
         index,
         field: titleField,
         label,
-        source: String(mwp?.[titleField] ?? mwp?.name ?? ''),
+        source: masterTitle,
         current: titleValue,
+        aiSource: splitTitleCode(masterTitle).rest,
+        aiCurrent: splitTitleCode(titleValue).rest,
+        codePrefix: codePrefixFor(titleValue, mwp, clone?.route_type === 'driving_audio_tour'),
       });
     }
 
@@ -294,7 +303,8 @@ function buildBatchPrompt(prompt: string, batch: any[], glossary: any[], protect
         .join('\n')}\n`
     : '';
 
-  const payload = batch.map((b) => ({ key: b.key, en: b.source, raw: b.protectedRaw }));
+  // `aiSource` / `aiCurrent` carry a stop title WITHOUT its code — the code is never sent.
+  const payload = batch.map((b) => ({ key: b.key, en: b.aiSource ?? b.source, raw: b.protectedRaw }));
 
   return `${prompt}
 ${glossaryText}${protectedText}
@@ -362,8 +372,6 @@ async function callClaude(prompt: string, apiKey: string) {
 const BREAK_TAG_RE = /<break\b[^>]*>/gi;
 const GREEK_ARABIC_RE = /[\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]{2,}/gu;
 const BRAND_RE = /(Magical Crete|Explore Crete|Stay Safe Offline)/g;
-// A stop title's leading code, e.g. "AKZ1a-PS" or "API5c".
-const LEADING_CODE_RE = /^([A-Z][A-Z0-9]{1,}[A-Za-z0-9-]*)\b/;
 
 function requiredPieces(source: string) {
   const pieces: string[] = [];
@@ -373,18 +381,14 @@ function requiredPieces(source: string) {
   return Array.from(new Set(pieces));
 }
 
-// Everything here is mechanical: a break tag, a word in Greek/Arabic script, a brand name,
-// or the stop's own code. Anything found missing is either corrected (one follow-up call)
-// or flagged for the narrator. A person's name in Latin letters can only be protected by
-// the instruction itself — that is stated plainly to the narrator rather than pretended
-// to be verified.
+// Everything here is mechanical: a break tag, a word in Greek/Arabic script, or a brand
+// name. Anything found missing is either corrected (one follow-up call) or flagged for the
+// narrator. A person's name in Latin letters can only be protected by the instruction
+// itself — that is stated plainly to the narrator rather than pretended to be verified.
+// A stop title's code is not checked here any more: it is never sent to Claude at all, and
+// is put back and verified separately (shared/titleCodes.ts).
 function preservationProblem(item: any, text: string) {
-  const missing = requiredPieces(item.source).filter((p) => !text.includes(p));
-  if (item.kind === 'stop' && (item.field === 'name' || item.field === 'segment_title')) {
-    const codeMatch = String(item.source || '').match(LEADING_CODE_RE);
-    if (codeMatch && !text.startsWith(codeMatch[1])) missing.push(codeMatch[1]);
-  }
-  return missing;
+  return requiredPieces(item.source).filter((p) => !text.includes(p));
 }
 
 // --- one batch --------------------------------------------------------------------
@@ -394,7 +398,8 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
   // afterwards — the same mechanism the raw translation already uses, so a term cannot be
   // "translated" by accident. `restore` is per text because the markers are numbered per text.
   const prepared = batch.map((b: any) => {
-    const brand = protectPhrases(b.current);
+    // A stop title's code is not part of the text Claude polishes — see shared/titleCodes.ts.
+    const brand = protectPhrases(b.aiCurrent ?? b.current);
     const dict = protectDictionaryWords(brand.protectedText, protectedWords || []);
     return {
       ...b,
@@ -473,7 +478,7 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
   if (corrections.length > 0) {
     const note = `CORRECTION NEEDED: these exact pieces were lost or altered and must appear unchanged, character for character: ${corrections
       .flatMap((c: any) => c.missing)
-      .join(', ')}. Keep the stop code at the very start of a title, and keep every <break …> tag exactly where it was.`;
+      .join(', ')}. Keep every <break …> tag exactly where it was.`;
     const fixItems = corrections.map((c: any) => c.item);
     const fixed = await attempt(fixItems, 0, note);
     const fixedByKey = new Map(fixed.done.map((d: any) => [d.item.key, d.text]));
@@ -540,7 +545,8 @@ function writeResults(walk: any, done: any[]) {
       continue;
     }
     if (String(wp[item.field] ?? '') !== String(item.current ?? '')) { skipped.push(item); continue; }
-    wp[item.field] = text;
+    // A stop title gets its code back on, exactly as it was taken off.
+    wp[item.field] = titleWithCode(text, item.codePrefix || '');
     written.push(item);
   }
 
@@ -921,8 +927,13 @@ export default async function(req) {
       // batch is running can never have their correction overwritten.
       const fresh = await base44.asServiceRole.entities.Walk.get(clone.id);
       const { walk: updatedWalk, written, skipped } = writeResults(fresh || clone, outcome.done);
-      if (written.length > 0) {
-        await base44.asServiceRole.entities.Walk.update(clone.id, { waypoints: updatedWalk.waypoints, ...Object.fromEntries(
+      // Enda's report (2026-12-14): after EVERY polish, each stop title's code must still be
+      // the English master's own. The code never reaches Claude, so this is the mechanical
+      // guarantee behind that — anything that does not match is corrected here, keeping the
+      // title's text and replacing only the code in front of it.
+      const { waypoints: checkedWaypoints, repaired: codesRepaired } = repairTitleCodes(updatedWalk.waypoints, master);
+      if (written.length > 0 || codesRepaired.length > 0) {
+        await base44.asServiceRole.entities.Walk.update(clone.id, { waypoints: checkedWaypoints, ...Object.fromEntries(
           written.filter((it) => it.kind === 'tour').map((it) => [it.field, updatedWalk[it.field]]),
         ) });
       }
@@ -941,7 +952,9 @@ export default async function(req) {
 
       for (const it of batch) {
         if (!writtenKeys.has(it.key)) continue;
-        const text = textByKey.get(it.key);
+        // Stored exactly as it was written to the clone, code and all — otherwise the next
+        // run would read the stored value as a hand edit.
+        const text = titleWithCode(textByKey.get(it.key), it.codePrefix || '');
         if (it.kind === 'tour') {
           if (nextRow.polished[it.field] != null) nextRow.previous[it.field] = it.current;
           nextRow.polished[it.field] = text;
@@ -964,6 +977,13 @@ export default async function(req) {
         stop.needs_review = flagged.has(it.key);
         stop.not_polished = false;
         stop.error = '';
+      }
+
+      // A title whose code this batch had to put right is stored as it now stands, so the
+      // row and the clone can never disagree about what the polish wrote.
+      for (const r of codesRepaired) {
+        const stop = (nextRow.stops || []).find((s: any) => s.uid === r.uid);
+        if (stop?.polished && stop.polished[r.field] != null) stop.polished[r.field] = r.to;
       }
 
       for (const f of outcome.failed) {
@@ -1025,6 +1045,7 @@ export default async function(req) {
         // batches it drives, which is the only place a whole run's total is known.
         usage: outcome.usage,
         protectionUnavailable,
+        codesRestored: codesRepaired.length,
         progress: {
           polished: saved.texts_polished,
           total: saved.texts_total,
