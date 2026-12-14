@@ -1,6 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
 import { internalError } from '../../shared/internalError.ts';
-import { resolveActor } from '../../shared/backendActor.ts';
+import { resolveActor, resolveActorEmail } from '../../shared/backendActor.ts';
 import { loadTranslationTarget } from '../../shared/tourTranslationAccess.ts';
 import { callGroqWithKeyRotation } from '../../shared/groqKeyRotation.ts';
 import { translateWithGoogle } from '../../shared/googleTranslate.ts';
@@ -46,7 +46,11 @@ export default async function(req) {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
 
     const body = await req.json();
-    const { text, target_language, apiKey, apiKey2, googleApiKey, target_lang_code, walkId, titleOnly, field, waypointIndex } = body;
+    // `googleApiKey` is deliberately NOT read from the request body any more (Enda,
+    // 2026-12-14): the Google backup must always spend the key of the person actually
+    // working, so it is resolved server-side from their own account — see ownGoogleKey()
+    // below. A key a browser sends is ignored.
+    const { text, target_language, apiKey, apiKey2, target_lang_code, walkId, titleOnly, field, waypointIndex } = body;
 
     // Per Enda: "About this walk" (Walk.description) and "Before You Set Off"
     // (Walk.safety_notes) needed the same one-click "Translate" convenience the Tour
@@ -156,9 +160,34 @@ export default async function(req) {
     // left a fresh clone's stops and captions in English with nothing to fall back on.
     // This is the same last-resort tier, applied to a whole array of strings in one call.
     // Returns null when Google isn't configured for this person or its own call failed.
+    // WHOSE Google key the backup uses (Enda, 2026-12-14): always the key saved on the
+    // account of the person actually working — the narrator's own when a narrator is
+    // translating, the admin's own when an admin is — and never anybody else's. It is read
+    // here from the caller's own AppUser record, so no request can make this function spend
+    // someone else's Google quota. A narrator who has never saved a Google key gets no
+    // backup and a plain message saying exactly that, instead of silently borrowing the
+    // admin's key. Resolved lazily, only once a Groq call has actually failed, so an
+    // ordinary translation makes no extra read.
+    let ownGoogleKeyCache: string | null = null;
+    let googleKeyNote = '';
+    const ownGoogleKey = async (): Promise<string> => {
+      if (ownGoogleKeyCache !== null) return ownGoogleKeyCache;
+      const email = await resolveActorEmail(base44, body, actor);
+      const rows = email ? await base44.asServiceRole.entities.AppUser.filter({ email }) : [];
+      const record = Array.isArray(rows) ? rows[0] : (rows?.items || [])[0];
+      ownGoogleKeyCache = String(record?.google_tts_api_key || '').trim();
+      if (!ownGoogleKeyCache) {
+        googleKeyNote = 'No Google API key is saved on your own account, so the Google backup could not be used. Add your own key under "API Keys" in the Admin Panel header — the backup never uses anyone else\'s key.';
+      }
+      return ownGoogleKeyCache;
+    };
+    const withGoogleNote = (message: string) => (googleKeyNote ? `${message} ${googleKeyNote}` : message);
+
     const googleBatchFallback = async (texts: string[], format: 'text' | 'html' = 'text'): Promise<string[] | null> => {
-      if (!(googleApiKey && String(googleApiKey).trim() && target_lang_code)) return null;
-      const googleResult = await translateWithGoogle(texts, target_lang_code, googleApiKey, format);
+      if (!target_lang_code) return null;
+      const googleKey = await ownGoogleKey();
+      if (!googleKey) return null;
+      const googleResult = await translateWithGoogle(texts, target_lang_code, googleKey, format);
       if (!googleResult.ok || !Array.isArray(googleResult.translations)) return null;
       if (googleResult.translations.length !== texts.length) return null;
       return googleResult.translations;
@@ -234,7 +263,7 @@ ${JSON.stringify(captions)}`,
       if (!translatedCaptions) {
         const googleCaptions = await googleBatchFallback(captions, 'text');
         if (!googleCaptions) {
-          return Response.json({ error: captionResult.error || 'Could not translate the captions right now.' }, { status: 502 });
+          return Response.json({ error: withGoogleNote(captionResult.error || 'Could not translate the captions right now.') }, { status: 502 });
         }
         translatedCaptions = googleCaptions.map((c) => String(c ?? '').trim());
       }
@@ -342,7 +371,7 @@ ${JSON.stringify(payload)}`,
           if (!parsedStops) {
             parsedStops = await googleStopsFor(group);
             if (!parsedStops) {
-              return Response.json({ error: 'The stop translation came back in an unexpected shape — those stops were left as they were.' }, { status: 502 });
+              return Response.json({ error: withGoogleNote('The stop translation came back in an unexpected shape — those stops were left as they were.') }, { status: 502 });
             }
           }
           break;
@@ -358,7 +387,7 @@ ${JSON.stringify(payload)}`,
         // Groq refused: Google steps in for this whole slice before anything is given up on.
         parsedStops = await googleStopsFor(group);
         if (!parsedStops) {
-          return Response.json({ error: groqResult.error || 'Could not translate the stops right now.' }, { status: 502 });
+          return Response.json({ error: withGoogleNote(groqResult.error || 'Could not translate the stops right now.') }, { status: 502 });
         }
         break;
         }
@@ -523,7 +552,7 @@ ${JSON.stringify(payload)}`,
             parsedScripts = googleScripts;
             break;
           }
-          return Response.json({ error: groqResult.error || 'Could not translate the narration right now.' }, { status: 502 });
+          return Response.json({ error: withGoogleNote(groqResult.error || 'Could not translate the narration right now.') }, { status: 502 });
         }
 
         group.forEach((s: any, i: number) => {
@@ -725,8 +754,14 @@ ${promptText}`;
     // with the reason kept in googleFailure for the message the narrator ends up seeing.
     let googleFailure = '';
     const tryGoogleFallback = async (): Promise<string | null> => {
-      if (!(googleApiKey && googleApiKey.trim() && target_lang_code)) return null;
-      const googleResult = await translateWithGoogle([promptText], target_lang_code, googleApiKey, (titleOnly || field) ? 'text' : 'html');
+      if (!target_lang_code) return null;
+      // The caller's own key only — see ownGoogleKey() above.
+      const googleKey = await ownGoogleKey();
+      if (!googleKey) {
+        googleFailure = googleKeyNote;
+        return null;
+      }
+      const googleResult = await translateWithGoogle([promptText], target_lang_code, googleKey, (titleOnly || field) ? 'text' : 'html');
       if (!googleResult.ok || !googleResult.translations?.[0]) {
         googleFailure = googleResult.error || 'unknown error';
         return null;

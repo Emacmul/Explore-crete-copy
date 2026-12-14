@@ -45,3 +45,32 @@ export async function resolveActor(base44: any, body: any) {
   if (u.role === 'admin' || u.role === 'super_admin') return { kind: 'admin' as const };
   return { kind: 'narrator' as const, email: u.email };
 }
+
+/**
+ * WHOSE account is actually working right now — the email behind resolveActor, which for
+ * an admin deliberately carries no email of its own (an admin is just 'admin', whatever
+ * record they signed in with). Needed wherever a function must use the CALLER'S OWN stored
+ * credential rather than one handed to it in the request body — the Google translation
+ * backup is the first of those (Enda, 2026-12-14: a narrator's translation must use the
+ * narrator's own Google key, and an admin's only when the admin is the one working).
+ *
+ * The Base44 session is asked first, because that is the only path that can identify an
+ * admin; a Narr Studio session (no Base44 auth at all) is the fallback, and for a narrator
+ * resolveActor has already given us the verified email.
+ */
+export async function resolveActorEmail(base44: any, body: any, actor: any): Promise<string | null> {
+  const lower = (v: any) => (v ? String(v).trim().toLowerCase() : null);
+  if (actor?.kind === 'narrator' && actor.email) return lower(actor.email);
+  // A VERIFIED Narr Studio session (email + narr_session_token, checked against that exact
+  // AppUser row) names the person actually working, so it is asked BEFORE the Base44
+  // session. A Base44 login left open in the same browser — an admin's, on a shared
+  // machine, or the owner's while a narrator works — must never decide whose Google key a
+  // narrator's translation spends.
+  const u = await resolveNarrSession(base44, body);
+  if (u?.email) return lower(u.email);
+  try {
+    const me = await base44.auth.me();
+    if (me?.email) return lower(me.email);
+  } catch { /* no Base44 session either */ }
+  return null;
+}
