@@ -11,7 +11,6 @@ import {
   DEFAULT_LANGUAGE_RULES,
   DEFAULT_FALLBACK_RULES,
   DEFAULT_SETTINGS,
-  POLISH_MODEL,
   buildInstruction,
 } from '../../shared/polishDefaults.ts';
 
@@ -35,6 +34,21 @@ import {
 //     hand-edited text is recognised and never silently overwritten), the value before a
 //     re-polish (so it can be undone), the settled glossary, and the review state;
 //   - PolishInstruction holds the editable wording and the admin's limits.
+//
+// Billing (2026-12-14): the Claude call goes straight to Anthropic with the workspace's
+// own key (ANTHROPIC_API_KEY, set in Application Secrets), so every polish is billed by
+// Anthropic directly and costs Base44 only the backend-function run itself — about one
+// integration credit per hundred runs. There is deliberately NO fall-back to Base44's
+// built-in AI: that would silently start spending Base44 credits again, which is exactly
+// what this replaced. No key means no call.
+
+const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
+const ANTHROPIC_VERSION = '2023-06-01';
+// The model every polish call uses. One line to change if Anthropic retires it.
+const ANTHROPIC_MODEL = 'claude-sonnet-4-5-20250929';
+const MAX_OUTPUT_TOKENS = 8192;
+const JSON_ONLY_SYSTEM =
+  'You reply with a single valid JSON object and nothing else: no prose, no markdown, no code fences.';
 
 const TOUR_FIELDS = [
   'name',
@@ -292,42 +306,40 @@ TEXTS:
 ${JSON.stringify(payload, null, 1)}`;
 }
 
-const RESPONSE_SCHEMA = {
-  type: 'object',
-  properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          key: { type: 'string' },
-          text: { type: 'string' },
-        },
-        required: ['key', 'text'],
-      },
+// One call to Anthropic on the workspace's own key. The JSON shape is asked for in the
+// prompt and in the system line, because Anthropic's API has no response-schema parameter;
+// anything that comes back unparseable throws, which is what makes the existing batch
+// splitting and retries in polishBatch do their job.
+async function callClaude(prompt: string, apiKey: string) {
+  const res = await fetch(ANTHROPIC_URL, {
+    method: 'POST',
+    headers: {
+      'x-api-key': apiKey,
+      'anthropic-version': ANTHROPIC_VERSION,
+      'content-type': 'application/json',
     },
-    terms: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          source: { type: 'string' },
-          target: { type: 'string' },
-        },
-        required: ['source', 'target'],
-      },
-    },
-  },
-  required: ['items'],
-};
-
-async function callClaude(base44: any, prompt: string) {
-  const out = await base44.asServiceRole.integrations.Core.InvokeLLM({
-    prompt,
-    model: POLISH_MODEL,
-    response_json_schema: RESPONSE_SCHEMA,
+    body: JSON.stringify({
+      model: ANTHROPIC_MODEL,
+      max_tokens: MAX_OUTPUT_TOKENS,
+      system: JSON_ONLY_SYSTEM,
+      messages: [{ role: 'user', content: prompt }],
+    }),
   });
-  const parsed = typeof out === 'string' ? JSON.parse(out) : out;
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Anthropic refused the call (${res.status}): ${String(detail).slice(0, 300)}`);
+  }
+
+  const data = await res.json();
+  const text = (Array.isArray(data?.content) ? data.content : [])
+    .filter((part: any) => part?.type === 'text')
+    .map((part: any) => String(part.text || ''))
+    .join('');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) throw new Error('Claude returned no JSON');
+  const parsed = JSON.parse(text.slice(start, end + 1));
   const items = Array.isArray(parsed?.items) ? parsed.items : [];
   const terms = Array.isArray(parsed?.terms) ? parsed.terms : [];
   return { items, terms };
@@ -365,7 +377,7 @@ function preservationProblem(item: any, text: string) {
 
 // --- one batch --------------------------------------------------------------------
 
-async function polishBatch({ base44, prompt, batch, glossary, protectedWords, retryLimit }: any) {
+async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit, apiKey }: any) {
   // Every protected term is swapped for a marker before it is sent, and swapped back
   // afterwards — the same mechanism the raw translation already uses, so a term cannot be
   // "translated" by accident. `restore` is per text because the markers are numbered per text.
@@ -381,7 +393,7 @@ async function polishBatch({ base44, prompt, batch, glossary, protectedWords, re
 
   const ask = async (subset: any[], extraNote = '') => {
     const body = buildBatchPrompt(extraNote ? `${prompt}\n${extraNote}` : prompt, subset, glossary, protectedWords);
-    return callClaude(base44, body);
+    return callClaude(body, apiKey);
   };
 
   const apply = (subset: any[], answer: any) => {
@@ -631,7 +643,12 @@ export default async function(req) {
     const instruction = await loadInstruction(base44, language);
 
     if (action === 'state') {
-      return Response.json({ row, settings: instruction.settings, model: POLISH_MODEL, instructionVersion: instruction.version });
+      return Response.json({
+        row,
+        settings: instruction.settings,
+        model: ANTHROPIC_MODEL,
+        instructionVersion: instruction.version,
+      });
     }
 
     // --- unlock (admin) ------------------------------------------------------------
@@ -798,7 +815,7 @@ export default async function(req) {
       nextRow.max_credits = Number(instruction.settings.max_credits || DEFAULT_SETTINGS.max_credits);
       nextRow.retry_limit = Number(instruction.settings.retry_limit || DEFAULT_SETTINGS.retry_limit);
       nextRow.instruction_version = instruction.version;
-      nextRow.model = POLISH_MODEL;
+      nextRow.model = ANTHROPIC_MODEL;
       nextRow.started_at = new Date().toISOString();
       nextRow.finished_at = '';
       nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';
@@ -818,6 +835,14 @@ export default async function(req) {
       // turned off stops here, quietly, instead of continuing to spend.
       if (!(await polishSwitchedOn(base44))) {
         return Response.json({ ok: true, disabled: true, finished: true, row });
+      }
+      // Read once, here, and passed down. Never logged, never returned, never a silent
+      // fall-back to Base44's own AI.
+      const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
+      if (!anthropicKey) {
+        throw new UserFacingError(
+          'No Anthropic API key is saved. Add ANTHROPIC_API_KEY in Application Secrets, then run the polish again.',
+        );
       }
       if (!row) return Response.json({ error: 'Nothing is being polished.' }, { status: 400 });
       if (row.status !== 'running') {
@@ -864,7 +889,7 @@ export default async function(req) {
       const protectionUnavailable = dictionary === null;
 
       const outcome = await polishBatch({
-        base44,
+        apiKey: anthropicKey,
         prompt: instruction.prompt,
         batch,
         glossary: row.glossary || [],
