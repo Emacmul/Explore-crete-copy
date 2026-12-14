@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, Loader2 } from 'lucide-react';
 import PolishTextField from './PolishTextField';
 import PolishRunDialog from './PolishRunDialog';
+import TourTextTools from './TourTextTools';
+import { isRtlLanguage } from '@/lib/textDirection';
 import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
 
 // The narrator's review surface for one translated tour (2026-12-13).
@@ -26,7 +28,7 @@ const TOUR_TEXTS = [
   { field: 'speed_hint_text', label: 'Speed message', rows: 3 },
 ];
 
-export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, isAdmin = false, disabled = false }) {
+export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, onTextsChanged, isAdmin = false, disabled = false }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // The Polish Settings switch (2026-12-13). While it is off the polish controls are hidden
@@ -139,6 +141,19 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
               </Button>
             )}
           </div>
+        </div>
+
+        {/* The Word round trip belongs here, on the second line under the two buttons
+            (Enda, 2026-12-14): export the texts, correct them in Word, import them back —
+            and undo the last import — right where the texts are being worked on. Hebrew and
+            Arabic clones keep their existing system: no Word round trip, exactly as before. */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-700/70 pt-3">
+          <span className="text-xs text-slate-400">Word round trip:</span>
+          {isRtlLanguage(walk.target_language) ? (
+            <span className="text-xs text-slate-500">Not offered for this language.</span>
+          ) : (
+            <TourTextTools walk={walk} onImported={onTextsChanged} />
+          )}
         </div>
 
         {reviewed && (

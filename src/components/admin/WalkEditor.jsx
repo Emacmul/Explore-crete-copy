@@ -108,7 +108,7 @@ function SaveButton({ onSave, saving, canSave }) {
   );
 }
 
-export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, allWalks = [] }) {
+export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, onTextsChanged, allWalks = [] }) {
   const isNarrator = userRole === 'narrator';
   console.log('WalkEditor mounted/rendering');
   const [form, setForm] = useState({ ...EMPTY_WALK, ...walk });
@@ -2399,6 +2399,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             masterWalk={masterWalk}
             polishRow={polishRow}
             onRefresh={refreshPolish}
+            onTextsChanged={onTextsChanged}
             isAdmin={!isNarrator}
             disabled={!!form.finished}
           />

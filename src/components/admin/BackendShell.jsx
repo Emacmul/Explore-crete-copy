@@ -1073,7 +1073,12 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               {/* Hebrew and Arabic keep the system they already had (Enda, 2026-12-12):
                   today's Word round trip is not offered on their tours at all — no export,
                   no import, no undo. They work exactly as they did before. */}
-              {!isRtlLanguage(editingWalk.target_language) && (
+              {/* On a translation clone the Word round trip now sits inside the Claude
+                  polish box on the "Polish & review" tab, under "Polish again" and
+                  "Mark tour as reviewed" — where the narrator works on the texts anyway
+                  (Enda, 2026-12-14). It stays up here only for the English master, which
+                  has no polish box. */}
+              {!isRtlLanguage(editingWalk.target_language) && !editingWalk.clone_of && (
                 <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
               )}
               {!editingWalk.clone_of && (
@@ -1115,6 +1120,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               onToggleFinished={handleToggleFinished}
               onTogglePublish={handleTogglePublish}
               onToggleAdminCompleted={handleToggleAdminCompleted}
+              onTextsChanged={handleTourTextsChanged}
               allWalks={walks}
             />
           </>
