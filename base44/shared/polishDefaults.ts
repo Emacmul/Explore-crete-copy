@@ -120,15 +120,16 @@ export const DEFAULT_LANGUAGE_RULES: Record<string, string> = {
 export const DEFAULT_FALLBACK_RULES =
   'For any other language: use the informal "you" and a relaxed spoken style.';
 
-// Admin-set limits. One credit per call is Base44's own figure for its default model;
-// Claude Sonnet costs more, so the rate is editable and every figure the app shows is
-// labelled an estimate.
+// Admin-set limits. Since 2026-12-14 the polish calls Anthropic on the workspace's own
+// key, so a call costs no Base44 credits at all (Anthropic bills it directly). The rate is
+// kept as the arithmetic behind the self-stop only, and is now effectively zero: at 0.01 a
+// 100-credit allowance would need 10,000 calls to trigger, so a real tour never hits it.
 export const DEFAULT_SETTINGS = {
   // Off by default (2026-12-13): the polish is kept whole but spends nothing until an
   // admin turns it back on in Polish Settings. A missing settings row reads as OFF.
   polish_enabled: false,
   max_credits: 100,
-  credits_per_call: 1,
+  credits_per_call: 0.01,
   retry_limit: 2,
 };
 

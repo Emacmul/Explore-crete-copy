@@ -190,14 +190,16 @@ export default function PolishSettingsPanel() {
             <Label className="text-slate-300 mb-1.5 block text-sm">Estimated credits per Claude call</Label>
             <Input
               type="number"
-              min={1}
+              min={0.01}
+              step="0.01"
               value={limits.credits_per_call}
               onChange={(e) => setLimits({ ...limits, credits_per_call: Number(e.target.value) })}
               className="bg-slate-700 border-slate-600 text-white"
             />
             <p className="text-xs text-slate-500 mt-1">
-              Every figure the app shows is an estimate: Base44 does not report the exact credits a call costs back
-              to the app. Set this to match what your plan charges for Claude Sonnet calls.
+              Since the polish runs on your own Anthropic key, a call costs no Base44 credits — Anthropic bills it
+              directly. This number is now only the arithmetic behind the self-stop, so it sits at 0.01: a tour
+              would have to make 10,000 calls to reach the allowance above.
             </p>
           </div>
           <div>
