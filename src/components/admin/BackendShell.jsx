@@ -461,7 +461,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     return current;
   };
 
-  const handleCloneTour = async (original, targetLanguage) => {
+  const handleCloneTour = async (original, targetLanguage, polishModel) => {
     const lang = (targetLanguage || '').trim();
     if (!lang || !original) return null;
     setCloneProgress('');
@@ -525,6 +525,11 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         if (await isPolishEnabled()) {
           setCloneProgress('Polishing with Claude…');
           try {
+            // The model the narrator chose in the clone dialog (Sonnet unless they picked
+            // Opus) is what this whole tour is polished with. It is recorded on the job row,
+            // so a later "Polish again" keeps it too. This start is what gives the run a job
+            // to drive — without it the loop had nothing to carry on.
+            await polishCall('start', { walkId: saved.id, scope: 'all', model: polishModel });
             const last = await runPolishLoop(saved.id, (res) => {
               const p = res?.progress;
               if (p) setCloneProgress(`Polishing — ${p.polished} of ${p.total} texts…`);
@@ -1105,8 +1110,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               )}
               progress={cloneProgress}
               onClose={() => setCloneOpen(false)}
-              onConfirm={async (language) => {
-                const created = await handleCloneTour(editingWalk, language);
+              onConfirm={async (language, model) => {
+                const created = await handleCloneTour(editingWalk, language, model);
                 if (created) {
                   setCloneOpen(false);
                   setEditingWalk(created);

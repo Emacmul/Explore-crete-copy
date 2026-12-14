@@ -847,7 +847,9 @@ export default async function(req) {
       nextRow.max_credits = Number(instruction.settings.max_credits || DEFAULT_SETTINGS.max_credits);
       nextRow.retry_limit = Number(instruction.settings.retry_limit || DEFAULT_SETTINGS.retry_limit);
       nextRow.instruction_version = instruction.version;
-      nextRow.model = instruction.model;
+      // The model chosen in the clone dialog (Enda, 2026-12-14) wins over the per-language
+      // setting; the row keeps it, so every later re-polish of this tour uses the same one.
+      nextRow.model = body?.model ? normalizePolishModel(body.model) : instruction.model;
       nextRow.started_at = new Date().toISOString();
       nextRow.finished_at = '';
       nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';
