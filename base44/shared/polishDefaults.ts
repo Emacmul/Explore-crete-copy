@@ -133,8 +133,24 @@ export const DEFAULT_SETTINGS = {
   retry_limit: 2,
 };
 
-// The Claude model used for polishing. Claude Sonnet, as the brief asks.
-export const POLISH_MODEL = 'claude-sonnet-5';
+// The Claude models an admin can choose between, per language (2026-12-14). The ids are
+// Anthropic's own — the polish calls api.anthropic.com directly on the workspace's key,
+// not Base44's gateway, so Base44's model names do not apply here.
+export const POLISH_MODELS = {
+  sonnet: 'claude-sonnet-5',
+  opus: 'claude-opus-5',
+};
+
+// The default: Claude Sonnet, as the brief asks. A language with no model row of its own
+// polishes with this one.
+export const POLISH_MODEL = POLISH_MODELS.sonnet;
+
+// Anything that is not one of the two known ids falls back to the default, so a value typed
+// or saved by hand can never send an unknown model name to Anthropic.
+export function normalizePolishModel(value: string | null | undefined) {
+  const v = String(value || '').trim();
+  return (Object.values(POLISH_MODELS) as string[]).includes(v) ? v : POLISH_MODEL;
+}
 
 // How the instruction is assembled for one language. Exported so the settings page can
 // show an admin exactly what Claude will receive.

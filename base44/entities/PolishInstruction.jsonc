@@ -8,23 +8,29 @@
         "general",
         "rules",
         "notes",
+        "model",
         "settings"
       ],
       "enumColors": [
         "blue",
         "purple",
         "pink",
+        "green",
         "gray"
       ],
-      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; settings = the on/off switch, the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
+      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; model = which Claude model polishes that language (field 'model'); settings = the on/off switch, the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
     },
     "language": {
       "type": "string",
-      "description": "For scope 'rules' and 'notes': the narration language this row belongs to (e.g. 'German'). Empty for 'general' and 'settings'."
+      "description": "For scope 'rules', 'notes' and 'model': the narration language this row belongs to (e.g. 'German'). Empty for 'general' and 'settings'."
     },
     "text": {
       "type": "string",
       "description": "The instruction or note wording. For scope 'general' this is the whole editorial instruction, with [LANGUAGE] left as a placeholder the app fills in for each language."
+    },
+    "model": {
+      "type": "string",
+      "description": "Scope 'model' only: the Anthropic model id that polishes this language \u2014 'claude-sonnet-5' (the default, and the cheaper of the two) or 'claude-opus-5'. Chosen per language in Polish Settings; a language with no row of its own uses Sonnet. The polish calls api.anthropic.com directly, so these are Anthropic's own ids. Every polish records the model it actually used on its TranslationPolish row, so an old result can always be traced to the model that produced it."
     },
     "version": {
       "type": "number",
@@ -52,8 +58,8 @@
     },
     "credits_per_call": {
       "type": "number",
-      "default": 1,
-      "description": "Scope 'settings' only: the ESTIMATED credits one Claude call costs, used for every estimate shown. Base44 does not report a per-call credit figure to the app, so this is an admin-set estimate, labelled as one."
+      "default": 0.01,
+      "description": "Scope 'settings' only: the ESTIMATED credits one Claude call costs, used for every estimate shown. Since the polish runs on the workspace's own Anthropic key, a call costs no Base44 credits \u2014 this number is only the arithmetic behind the self-stop."
     },
     "retry_limit": {
       "type": "number",

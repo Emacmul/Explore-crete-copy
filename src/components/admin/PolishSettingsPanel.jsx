@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Save, RotateCcw, History } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
 import { polishCall } from '@/lib/polishApi';
+import { POLISH_MODELS, DEFAULT_POLISH_MODEL, polishModelLabel } from '@/lib/polishModels';
 import { toast } from '@/components/ui/use-toast';
 
 // Admin-only wording and limits for the Claude polish (2026-12-13).
@@ -21,8 +22,12 @@ const SECTIONS = [
   { id: 'general', label: 'General instruction' },
   { id: 'rules', label: 'Language rules' },
   { id: 'notes', label: 'Language notes' },
+  { id: 'model', label: 'Model' },
   { id: 'limits', label: 'Credit limits' },
 ];
+
+// The sections that belong to ONE narration language.
+const LANGUAGE_SCOPED = ['rules', 'notes', 'model'];
 
 export default function PolishSettingsPanel() {
   const [section, setSection] = useState('general');
@@ -32,6 +37,7 @@ export default function PolishSettingsPanel() {
   const [data, setData] = useState(null);
   const [text, setText] = useState('');
   const [limits, setLimits] = useState({ polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2 });
+  const [model, setModel] = useState(DEFAULT_POLISH_MODEL);
   const [history, setHistory] = useState([]);
 
   const load = async (lang = language) => {
@@ -43,7 +49,8 @@ export default function PolishSettingsPanel() {
       if (section === 'general') setText(res.general || res.defaults.general);
       else if (section === 'rules') setText(res.rules || res.defaults.rules);
       else if (section === 'notes') setText(res.notes || '');
-      const hist = await polishCall('settings_history', { scope: section === 'limits' ? 'settings' : section, language: section === 'rules' || section === 'notes' ? lang : '' });
+      else if (section === 'model') setModel(res.model || DEFAULT_POLISH_MODEL);
+      const hist = await polishCall('settings_history', { scope: section === 'limits' ? 'settings' : section, language: LANGUAGE_SCOPED.includes(section) ? lang : '' });
       setHistory(hist.rows || []);
     } catch (err) {
       toast({ variant: 'destructive', title: 'Could not load the polish settings', description: err.message });
@@ -80,6 +87,12 @@ export default function PolishSettingsPanel() {
       if (section === 'limits') {
         await polishCall('settings_save', { scope: 'settings', ...limits });
         toast({ title: 'Limits saved', description: 'They apply to the next polish.' });
+      } else if (section === 'model') {
+        await polishCall('settings_save', { scope: 'model', language, model });
+        toast({
+          title: `Model saved for ${language}`,
+          description: `${language} tours are now polished with Claude ${polishModelLabel(model)}. Existing translations are untouched.`,
+        });
       } else {
         const scope = section;
         const value = restoreDefault
@@ -156,7 +169,7 @@ export default function PolishSettingsPanel() {
         ))}
       </div>
 
-      {(section === 'rules' || section === 'notes') && (
+      {LANGUAGE_SCOPED.includes(section) && (
         <div className="max-w-xs">
           <Label className="text-slate-300 mb-1.5 block text-sm">Language</Label>
           <Select value={language} onValueChange={setLanguage}>
@@ -170,7 +183,30 @@ export default function PolishSettingsPanel() {
         </div>
       )}
 
-      {section === 'limits' ? (
+      {section === 'model' ? (
+        <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-4 max-w-lg">
+          <div>
+            <Label className="text-slate-300 mb-1.5 block text-sm">Claude model for {language}</Label>
+            <Select value={model} onValueChange={setModel}>
+              <SelectTrigger className="bg-slate-700 border-slate-600 text-white"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {POLISH_MODELS.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-slate-500 mt-1">
+              Sonnet is the default and the cheaper of the two. Opus is stronger on nuance and costs more per call at
+              Anthropic. The choice applies to future polishes of {language} tours; every polish records the model it
+              used, and that is shown on the tour's “Polish &amp; review” tab.
+            </p>
+          </div>
+          <Button onClick={() => save()} disabled={saving} className="bg-purple-600 hover:bg-purple-700 gap-2">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save model
+          </Button>
+          <p className="text-xs text-slate-500">Version {data?.model_version || 0} for {language}</p>
+        </div>
+      ) : section === 'limits' ? (
         <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-4 max-w-lg">
           <div>
             <Label className="text-slate-300 mb-1.5 block text-sm">Credit allowance per tour polish</Label>

@@ -18,6 +18,7 @@ import FitParser from 'fit-file-parser';
 import WalkingCloneWaypointEditor from '@/components/admin/WalkingCloneWaypointEditor';
 import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
 import TourDisplayToggles from '@/components/admin/TourDisplayToggles';
+import TourPricingPanel from '@/components/admin/TourPricingPanel';
 import PolishReviewPanel from '@/components/admin/PolishReviewPanel';
 import useTourPolish from '@/hooks/useTourPolish';
 import DrivingTourWaypointEditor from './DrivingTourWaypointEditor';
@@ -108,7 +109,7 @@ function SaveButton({ onSave, saving, canSave }) {
   );
 }
 
-export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, onTextsChanged, allWalks = [] }) {
+export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, onTextsChanged, allWalks = [], underTabsActions = null }) {
   const isNarrator = userRole === 'narrator';
   console.log('WalkEditor mounted/rendering');
   const [form, setForm] = useState({ ...EMPTY_WALK, ...walk });
@@ -1473,19 +1474,34 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           )}
           {form.clone_of && (
             <div className="flex items-center gap-2 ml-2 bg-slate-700/60 border border-purple-700/50 rounded-lg px-3 py-1.5">
+              {/* Reviewing is required before the hand-off (Enda, 2026-12-14): the box stays
+                  locked until "Mark tour as reviewed" has been ticked on the Polish & review
+                  tab. Un-ticking an already-finished clone is always allowed. */}
               <input
                 type="checkbox"
                 id="finished-checkbox"
                 checked={!!form.finished}
+                disabled={!form.finished && polishRow?.tour_reviewed !== true}
+                title={polishRow?.tour_reviewed === true
+                  ? 'Sends this clone to the admins for review.'
+                  : 'Mark the tour as reviewed on the “Polish & review” tab first — reviewing is the checkpoint before the hand-off.'}
                 onChange={(e) => {
                   set('finished', e.target.checked);
                   if (onToggleFinished && form.id) onToggleFinished(form.id, e.target.checked);
                 }}
-                className="w-4 h-4 accent-purple-500"
+                className="w-4 h-4 accent-purple-500 disabled:opacity-40 disabled:cursor-not-allowed"
               />
-              <label htmlFor="finished-checkbox" className="text-sm text-slate-200 select-none cursor-pointer">
+              <label
+                htmlFor="finished-checkbox"
+                className={`text-sm select-none ${(!form.finished && polishRow?.tour_reviewed !== true) ? 'text-slate-400 cursor-not-allowed' : 'text-slate-200 cursor-pointer'}`}
+              >
                 Translation finished
               </label>
+              {!form.finished && polishRow?.tour_reviewed !== true && (
+                <span className="hidden md:inline text-xs text-amber-400" title="Reviewing the tour is required before it can be handed to the Admin.">
+                  — review it first
+                </span>
+              )}
               <span className="hidden sm:inline text-xs text-slate-500">— sends this clone to admins for review</span>
               {isDrivingAudioTour && !allWaypointsDone && (
                 <span className="hidden md:inline text-xs text-amber-400" title="Not every waypoint is marked Done yet — this can still be ticked, this is just a heads-up.">
@@ -1631,6 +1647,12 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           </button>
         ))}
       </div>
+
+      {/* Tour-level actions that belong with the tour, under its tabs rather than floating
+          above the editor (Enda, 2026-12-14). */}
+      {underTabsActions && (
+        <div className="flex flex-wrap items-center gap-2 mb-4">{underTabsActions}</div>
+      )}
 
       {/* The English original's one remove/restore control — under the tabs, so it is on
           screen in every tab of a walk, walkabout or driveabout clone. */}
@@ -2222,60 +2244,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             </div>
             )}
 
-            {!isNarrator && (
-            <div className="border-t border-slate-700 pt-5">
-              <Label className="text-slate-300 mb-3 block font-semibold">Pricing &amp; Purchase</Label>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-slate-400 text-xs mb-1.5 block">Price (EUR)</Label>
-                  <Input type="number" value={form.price_eur ?? ''} onChange={e => set('price_eur', e.target.value)} placeholder="e.g. 15" className="bg-slate-700 border-slate-600 text-white" />
-                </div>
-                <div>
-                  <Label className="text-slate-400 text-xs mb-1.5 block">Creem Product ID</Label>
-                  <Input value={form.creem_product_id || ''} onChange={e => set('creem_product_id', e.target.value)} placeholder="e.g. prod_abc123" className="bg-slate-700 border-slate-600 text-white font-mono" />
-                  {walk?.creem_product_id && (form.creem_product_id || '').trim() !== (walk.creem_product_id || '').trim() && (
-                    <p className="text-xs text-amber-400 mt-1.5 leading-relaxed">
-                      You are replacing this language's CREEM product. {walk.creem_product_id} stays permanently linked to this tour and can never be used for another tour or language, and its old checkout link still takes payments at CREEM — <strong>retire the old product in CREEM</strong> so the same tour isn't sold through two links.
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="mt-3">
-                <Label className="text-slate-400 text-xs mb-1.5 block">Checkout URL (Merchant of Record)</Label>
-                <Input value={form.checkout_url || ''} onChange={e => set('checkout_url', e.target.value)} placeholder="https://creem.io/checkout/..." className="bg-slate-700 border-slate-600 text-white" />
-                <p className="text-xs text-slate-500 mt-1">This LANGUAGE's product checkout link at the MoR. Each narration language is sold separately, so the master holds the English link and each translation clone holds its own. Swapping to Paddle later = paste the Paddle checkout link here.</p>
-              </div>
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-slate-400 text-xs mb-1.5 block">Checkout environment</Label>
-                  <Select value={form.checkout_environment || 'test'} onValueChange={(v) => set('checkout_environment', v)}>
-                    <SelectTrigger className="bg-slate-700 border-slate-600 text-white"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="test">Test / sandbox — never on the website</SelectItem>
-                      <SelectItem value="live">Live — real customer checkout</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-slate-500 mt-1">Only a LIVE checkout can appear in the public website catalogue.</p>
-                </div>
-                <div className="flex items-center pt-6">
-                  <label className="flex items-center gap-2 text-sm text-slate-300">
-                    <Checkbox checked={form.exclude_from_public_feed === true} onCheckedChange={(v) => set('exclude_from_public_feed', v === true)} />
-                    Keep this tour off the public website
-                  </label>
-                </div>
-              </div>
-              <div className="mt-3">
-                <Label className="text-slate-400 text-xs mb-1.5 block">Public website photos (one URL per line)</Label>
-                <AutoGrowTextarea
-                  value={(form.public_photos || []).join('\n')}
-                  onChange={e => set('public_photos', e.target.value.split('\n'))}
-                  placeholder="https://… (leave empty to use the main image)"
-                  className="bg-slate-700 border-slate-600 text-white font-mono text-xs min-h-[60px]"
-                />
-                <p className="text-xs text-slate-500 mt-1">Only these photos are shown on magicalcrete.com — the waypoint photos stay inside the app.</p>
-              </div>
-            </div>
-            )}
+            {/* Pricing & Purchase moved into its own component (TourPricingPanel.jsx) to keep
+                this file within the platform's line limit — same fields, same behaviour. */}
+            {!isNarrator && <TourPricingPanel form={form} set={set} walk={walk} />}
 
             <SaveButton onSave={triggerSave} saving={saving} canSave={canSave} />
           </div>

@@ -327,9 +327,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // other field here: on failure the English captions stay and the narrator can
       // correct them by hand.
       const collectCaptions = async () => {
-        // Hebrew and Arabic keep the system they already had (Enda, 2026-12-12): photo
-        // captions are not translated for them — that arrived today with the rest.
-        if (isRtlLanguage(lang)) return [];
+        // Every language gets its captions translated (Enda, 2026-12-14): Hebrew and Arabic
+        // are no longer the exception they used to be — they are translated like the rest.
         progressState.captions = 'Translating the photo captions';
         paintProgress();
         try {
@@ -358,10 +357,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // stop with a script is done. Best-effort like everything else here: on failure the
       // master's script stays, and the Admin can still correct it through the text export.
       const collectNarrations = async () => {
-        // Same for the narration scripts (Enda, 2026-12-12): a Hebrew or Arabic clone
-        // arrives exactly as it always did — the master's script stays put and the
-        // narrator writes their own, with no narration translation and no text import.
-        if (isRtlLanguage(lang)) return [];
+        // Same for the narration scripts (Enda, 2026-12-14): a Hebrew or Arabic clone now
+        // arrives with its narration translated, exactly like every other language.
         progressState.narration = 'Translating the narration scripts';
         paintProgress();
         try {
@@ -623,17 +620,19 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     setHandOffCheck({ walkId, name: walk?.name || 'this translation' });
   };
 
-  const confirmHandOff = async (markReviewed) => {
+  // Reviewing is now a hard requirement, not a suggestion (Enda, 2026-12-14): a translation
+  // cannot be handed to the Admin until it has been marked as reviewed. The dialog's only
+  // action marks it reviewed and sends it; the narrator can still go back and review
+  // properly first, and the hand-off itself waits for that.
+  const confirmHandOff = async () => {
     if (!handOffCheck) return;
     const { walkId } = handOffCheck;
     setHandOffCheck(null);
-    if (markReviewed) {
-      try {
-        await polishCall('set_reviewed', { walkId, reviewed: true, kind: 'tour' });
-      } catch (err) {
-        toast({ variant: 'destructive', title: 'Could not mark it reviewed', description: err?.message || 'Please try again.' });
-        return;
-      }
+    try {
+      await polishCall('set_reviewed', { walkId, reviewed: true, kind: 'tour' });
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Could not mark it reviewed', description: err?.message || 'Please try again.' });
+      return;
     }
     await handleToggleFinished(walkId, true);
   };
@@ -949,6 +948,10 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
 
   const isAdmin = userRole === 'admin';
   const showBackToStart = editingWalk !== null || view !== 'start';
+  // "Clone and translate" only appears once every waypoint of the English tour is marked
+  // done (Enda, 2026-12-14) — a tour still being built has no business being cloned.
+  const allWaypointsDone = (editingWalk?.waypoints || []).length > 0
+    && (editingWalk.waypoints || []).every((wp) => wp.waypoint_done === true);
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -1003,19 +1006,16 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             <AlertDialogTitle className="text-white">Has this translation been reviewed?</AlertDialogTitle>
             <AlertDialogDescription className="text-slate-300">
               Reviewing “{handOffCheck?.name}” means opening the tour, checking the polished
-              wording stop by stop and ticking each one as reviewed. Doing that also unlocks
-              the audio tools. Sending it without the review is allowed — the Admin can still
-              send it back.
+              wording stop by stop and ticking each one as reviewed. It is required before a
+              translation goes to the Admin, and it also unlocks the audio tools. Go back to
+              the “Polish &amp; review” tab if you want to check it properly first.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="bg-slate-700 border-slate-600 text-white hover:bg-slate-600 hover:text-white">
               Not yet — take me back
             </AlertDialogCancel>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmHandOff(false); }} className="bg-slate-600 hover:bg-slate-500 text-white">
-              Send without review
-            </AlertDialogAction>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmHandOff(true); }} className="bg-purple-600 hover:bg-purple-700 text-white">
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmHandOff(); }} className="bg-purple-600 hover:bg-purple-700 text-white">
               Mark reviewed &amp; send
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -1060,56 +1060,6 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       <main className={`${editingWalk !== null ? 'p-4' : 'max-w-6xl mx-auto p-4'}${editingWalk !== null && isRtlLanguage(editingWalk.target_language) ? ' rtl-fields' : ''}`}>
         {editingWalk !== null ? (
           <>
-            {/* Tour-level actions that work on the whole tour's texts, kept above the
-                editor's own tab bar so they're reachable from every tab (Enda,
-                2026-12-12): the Word export/import round trip on every tour, and
-                "Clone and translate" on English masters only — a clone is never a
-                source for another clone. */}
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              {/* The whole Word round trip belongs to whoever is working on the tour: a
-                  narrator exports their own clone's texts, corrects them and imports them
-                  back without waiting for an Admin (Enda, 2026-12-12). The server still
-                  confines a narrator to their own clone — never the English master. */}
-              {/* Hebrew and Arabic keep the system they already had (Enda, 2026-12-12):
-                  today's Word round trip is not offered on their tours at all — no export,
-                  no import, no undo. They work exactly as they did before. */}
-              {/* On a translation clone the Word round trip now sits inside the Claude
-                  polish box on the "Polish & review" tab, under "Polish again" and
-                  "Mark tour as reviewed" — where the narrator works on the texts anyway
-                  (Enda, 2026-12-14). It stays up here only for the English master, which
-                  has no polish box. */}
-              {!isRtlLanguage(editingWalk.target_language) && !editingWalk.clone_of && (
-                <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
-              )}
-              {!editingWalk.clone_of && (
-                <Button
-                  size="sm"
-                  onClick={() => setCloneOpen(true)}
-                  className="h-8 text-xs gap-1.5 bg-purple-600 hover:bg-purple-700"
-                  title="Make a translation of this English tour. Only English tours can be cloned, and a clone is never a source for another clone."
-                >
-                  <Languages className="w-3.5 h-3.5" /> Clone and translate
-                </Button>
-              )}
-              <CloneTourDialog
-                open={cloneOpen}
-                tour={editingWalk}
-                excludedLanguages={new Set(
-                  walks
-                    .filter((w) => w.clone_of === editingWalk.id && w.finished && w.approved && w.target_language)
-                    .map((w) => String(w.target_language).toLowerCase()),
-                )}
-                progress={cloneProgress}
-                onClose={() => setCloneOpen(false)}
-                onConfirm={async (language) => {
-                  const created = await handleCloneTour(editingWalk, language);
-                  if (created) {
-                    setCloneOpen(false);
-                    setEditingWalk(created);
-                  }
-                }}
-              />
-            </div>
             <WalkEditor
               key={`${editingWalk.id}:${editingWalk.updated_date || ''}`}
               walk={editingWalk}
@@ -1122,6 +1072,46 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               onToggleAdminCompleted={handleToggleAdminCompleted}
               onTextsChanged={handleTourTextsChanged}
               allWalks={walks}
+              // Tour-level tools now sit UNDER the editor's tab bar instead of floating in
+              // the top-left corner of the screen, where they were hard to find (Enda,
+              // 2026-12-14). A translation clone's Word round trip lives in its Claude
+              // polish box, so it is not repeated here; "Clone and translate" only appears
+              // on an English master whose every waypoint is already marked done.
+              underTabsActions={
+                <>
+                  {!editingWalk.clone_of && !isRtlLanguage(editingWalk.target_language) && (
+                    <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
+                  )}
+                  {!editingWalk.clone_of && allWaypointsDone && (
+                    <Button
+                      size="sm"
+                      onClick={() => setCloneOpen(true)}
+                      className="h-8 text-xs gap-1.5 bg-purple-600 hover:bg-purple-700"
+                      title="Make a translation of this English tour. Only English tours can be cloned, and a clone is never a source for another clone."
+                    >
+                      <Languages className="w-3.5 h-3.5" /> Clone and translate
+                    </Button>
+                  )}
+                </>
+              }
+            />
+            <CloneTourDialog
+              open={cloneOpen}
+              tour={editingWalk}
+              excludedLanguages={new Set(
+                walks
+                  .filter((w) => w.clone_of === editingWalk.id && w.finished && w.approved && w.target_language)
+                  .map((w) => String(w.target_language).toLowerCase()),
+              )}
+              progress={cloneProgress}
+              onClose={() => setCloneOpen(false)}
+              onConfirm={async (language) => {
+                const created = await handleCloneTour(editingWalk, language);
+                if (created) {
+                  setCloneOpen(false);
+                  setEditingWalk(created);
+                }
+              }}
             />
           </>
         ) : view === 'users' ? (

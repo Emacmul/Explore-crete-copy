@@ -12,6 +12,8 @@ import {
   DEFAULT_LANGUAGE_RULES,
   DEFAULT_FALLBACK_RULES,
   DEFAULT_SETTINGS,
+  POLISH_MODEL,
+  normalizePolishModel,
   buildInstruction,
 } from '../../shared/polishDefaults.ts';
 
@@ -45,10 +47,12 @@ import {
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
-// The model every polish call uses. Sonnet, and the id is Anthropic's own (this call goes
-// straight to api.anthropic.com, not through Base44). 'claude-sonnet-4-5-20250929' was
-// retired by Anthropic on 2026-11-30 and now answers 404, so it must never come back here.
-const ANTHROPIC_MODEL = 'claude-sonnet-5';
+// The model a polish uses is chosen per language in Polish Settings (2026-12-14) and read
+// from PolishInstruction; a language with no choice of its own uses the default below. The
+// ids are Anthropic's own (this call goes straight to api.anthropic.com, not through
+// Base44). 'claude-sonnet-4-5-20250929' was retired by Anthropic on 2026-11-30 and now
+// answers 404, so it must never come back here.
+const DEFAULT_POLISH_MODEL = POLISH_MODEL;
 const MAX_OUTPUT_TOKENS = 16000;
 const JSON_ONLY_SYSTEM =
   'You reply with a single valid JSON object and nothing else: no prose, no markdown, no code fences.';
@@ -81,12 +85,6 @@ const TOUR_LABELS: Record<string, string> = {
 // tour, and the character cap stays so a call holding long narrations is still bounded.
 const MAX_ITEMS_PER_CALL = 40;
 const MAX_CHARS_PER_CALL = 24000;
-
-const RTL_NAMES = ['hebrew', 'arabic'];
-
-function isRtl(language: string) {
-  return RTL_NAMES.includes(String(language || '').trim().toLowerCase());
-}
 
 function stopUid(wp: any, index: number) {
   return String(wp?.waypoint_uid || `idx${index}`);
@@ -122,7 +120,6 @@ function collectTexts(clone: any, master: any) {
   }
 
   const titleField = titleFieldOf(clone);
-  const rtl = isRtl(clone?.target_language);
 
   (clone?.waypoints || []).forEach((wp: any, index: number) => {
     const uid = stopUid(wp, index);
@@ -165,10 +162,10 @@ function collectTexts(clone: any, master: any) {
       });
     }
 
-    // Hebrew and Arabic clones deliberately arrive without translated narration or
-    // captions (2026-12-12) — polishing them would quietly start translating them, so
-    // they are left exactly as that rule left them.
-    if (!rtl && nonEmpty(wp?.narration_script)) {
+    // Every language is polished the same way (2026-12-14): Hebrew and Arabic clones now
+    // arrive with their narration and captions translated like any other, so the polish
+    // covers them too. These two used to be skipped for RTL languages.
+    if (nonEmpty(wp?.narration_script)) {
       items.push({
         key: `stop:${uid}:narration_script`,
         kind: 'stop',
@@ -181,23 +178,21 @@ function collectTexts(clone: any, master: any) {
       });
     }
 
-    if (!rtl) {
-      const captions = Array.isArray(wp?.image_captions) ? wp.image_captions : [];
-      captions.forEach((caption: any, ci: number) => {
-        if (!nonEmpty(caption)) return;
-        items.push({
-          key: `stop:${uid}:caption:${ci}`,
-          kind: 'caption',
-          uid,
-          index,
-          captionIndex: ci,
-          field: 'image_captions',
-          label: `${label} (caption ${ci + 1})`,
-          source: String(mwp?.image_captions?.[ci] || ''),
-          current: String(caption),
-        });
+    const captions = Array.isArray(wp?.image_captions) ? wp.image_captions : [];
+    captions.forEach((caption: any, ci: number) => {
+      if (!nonEmpty(caption)) return;
+      items.push({
+        key: `stop:${uid}:caption:${ci}`,
+        kind: 'caption',
+        uid,
+        index,
+        captionIndex: ci,
+        field: 'image_captions',
+        label: `${label} (caption ${ci + 1})`,
+        source: String(mwp?.image_captions?.[ci] || ''),
+        current: String(caption),
       });
-    }
+    });
   });
 
   return items;
@@ -249,6 +244,7 @@ async function loadInstruction(base44: any, language: string) {
   const generalRow = current('general');
   const rulesRow = current('rules', language);
   const notesRow = current('notes', language);
+  const modelRow = current('model', language);
   const settingsRow = current('settings');
 
   const general = generalRow?.text || DEFAULT_GENERAL_INSTRUCTION;
@@ -257,10 +253,14 @@ async function loadInstruction(base44: any, language: string) {
 
   return {
     prompt: buildInstruction({ general, languageRules: rules, languageNotes: notes, language }),
-    version: `g${generalRow?.version || 0}.r${rulesRow?.version || 0}.n${notesRow?.version || 0}`,
+    version: `g${generalRow?.version || 0}.r${rulesRow?.version || 0}.n${notesRow?.version || 0}.m${modelRow?.version || 0}`,
+    // Which Claude model polishes this language (2026-12-14). No row of its own, or an
+    // unrecognised value, means Sonnet.
+    model: normalizePolishModel(modelRow?.model),
     generalRow,
     rulesRow,
     notesRow,
+    modelRow,
     settings: {
       max_credits: Number(settingsRow?.max_credits ?? DEFAULT_SETTINGS.max_credits),
       credits_per_call: Number(settingsRow?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call),
@@ -325,7 +325,7 @@ ${JSON.stringify(payload, null, 1)}`;
 // prompt and in the system line, because Anthropic's API has no response-schema parameter;
 // anything that comes back unparseable throws, which is what makes the existing batch
 // splitting and retries in polishBatch do their job.
-async function callClaude(prompt: string, apiKey: string) {
+async function callClaude(prompt: string, apiKey: string, model: string) {
   const res = await fetch(ANTHROPIC_URL, {
     method: 'POST',
     headers: {
@@ -334,7 +334,7 @@ async function callClaude(prompt: string, apiKey: string) {
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      model: ANTHROPIC_MODEL,
+      model: model || DEFAULT_POLISH_MODEL,
       max_tokens: MAX_OUTPUT_TOKENS,
       system: JSON_ONLY_SYSTEM,
       messages: [{ role: 'user', content: prompt }],
@@ -393,7 +393,7 @@ function preservationProblem(item: any, text: string) {
 
 // --- one batch --------------------------------------------------------------------
 
-async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit, apiKey }: any) {
+async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit, apiKey, model }: any) {
   // Every protected term is swapped for a marker before it is sent, and swapped back
   // afterwards — the same mechanism the raw translation already uses, so a term cannot be
   // "translated" by accident. `restore` is per text because the markers are numbered per text.
@@ -414,7 +414,7 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
 
   const ask = async (subset: any[], extraNote = '') => {
     const body = buildBatchPrompt(extraNote ? `${prompt}\n${extraNote}` : prompt, subset, glossary, protectedWords);
-    const answer = await callClaude(body, apiKey);
+    const answer = await callClaude(body, apiKey, model);
     usage.input += Number(answer?.usage?.input || 0);
     usage.output += Number(answer?.usage?.output || 0);
     return answer;
@@ -598,21 +598,25 @@ export default async function(req) {
           rules_version: instruction.rulesRow?.version || 0,
           notes: instruction.notesRow?.text || '',
           notes_version: instruction.notesRow?.version || 0,
+          model: instruction.model,
+          model_version: instruction.modelRow?.version || 0,
           settings: instruction.settings,
           defaults: {
             general: DEFAULT_GENERAL_INSTRUCTION,
             rules: DEFAULT_LANGUAGE_RULES[String(body?.language || 'German')] || DEFAULT_FALLBACK_RULES,
             settings: DEFAULT_SETTINGS,
+            model: DEFAULT_POLISH_MODEL,
           },
         });
       }
 
       const scope = String(body?.scope || '');
-      if (!['general', 'rules', 'notes', 'settings'].includes(scope)) {
+      if (!['general', 'rules', 'notes', 'model', 'settings'].includes(scope)) {
         return Response.json({ error: 'Unknown settings section.' }, { status: 400 });
       }
-      const language = scope === 'rules' || scope === 'notes' ? String(body?.language || '').trim() : '';
-      if ((scope === 'rules' || scope === 'notes') && !language) {
+      const languageScoped = scope === 'rules' || scope === 'notes' || scope === 'model';
+      const language = languageScoped ? String(body?.language || '').trim() : '';
+      if (languageScoped && !language) {
         return Response.json({ error: 'Choose a language first.' }, { status: 400 });
       }
 
@@ -638,6 +642,8 @@ export default async function(req) {
         row.credits_per_call = Number(body?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call);
         row.retry_limit = Number(body?.retry_limit ?? DEFAULT_SETTINGS.retry_limit);
         row.polish_enabled = body?.polish_enabled === true;
+      } else if (scope === 'model') {
+        row.model = normalizePolishModel(body?.model);
       } else {
         row.text = String(body?.text ?? '');
       }
@@ -672,7 +678,7 @@ export default async function(req) {
       return Response.json({
         row,
         settings: instruction.settings,
-        model: ANTHROPIC_MODEL,
+        model: instruction.model,
         instructionVersion: instruction.version,
       });
     }
@@ -841,7 +847,7 @@ export default async function(req) {
       nextRow.max_credits = Number(instruction.settings.max_credits || DEFAULT_SETTINGS.max_credits);
       nextRow.retry_limit = Number(instruction.settings.retry_limit || DEFAULT_SETTINGS.retry_limit);
       nextRow.instruction_version = instruction.version;
-      nextRow.model = ANTHROPIC_MODEL;
+      nextRow.model = instruction.model;
       nextRow.started_at = new Date().toISOString();
       nextRow.finished_at = '';
       nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';
@@ -916,6 +922,10 @@ export default async function(req) {
 
       const outcome = await polishBatch({
         apiKey: anthropicKey,
+        // The job keeps the model it was started with (a resumed job must not silently
+        // switch model mid-tour); a job started before this setting existed falls back to
+        // the language's current choice.
+        model: normalizePolishModel(row.model || instruction.model),
         prompt: instruction.prompt,
         batch,
         glossary: row.glossary || [],

@@ -6,6 +6,7 @@ import PolishRunDialog from './PolishRunDialog';
 import TourTextTools from './TourTextTools';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
+import { polishModelLabel } from '@/lib/polishModels';
 
 // The narrator's review surface for one translated tour (2026-12-13).
 //
@@ -81,6 +82,9 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
                 ? `${row.texts_polished || 0} of ${row.texts_total || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''}`
                 : 'This translation has not been polished yet.'}
               {row?.estimated_credits ? ` · about ${row.estimated_credits} credits used (estimate)` : ''}
+              {/* Which Claude model actually produced this text (2026-12-14) — recorded on
+                  the job row, so an older polish can never be mistaken for a newer one. */}
+              {row?.model ? ` · Claude ${polishModelLabel(row.model)}` : ''}
             </p>
             {row?.pending?.length > 0 && (
               <p className="text-xs text-amber-300 mt-1">
