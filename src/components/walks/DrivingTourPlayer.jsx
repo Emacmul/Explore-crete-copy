@@ -739,16 +739,15 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   const GPS_SILENCE_RESTART_MS = 15000;
   // Per Enda's BOR road test (2026-10-24): twice the GPS went TOTALLY silent — no position
   // fixes AND no error callbacks — so onGpsError's error streak never built up and the
-  // no-signal warning above never fired: no red banner, no spoken alert, nothing triggered,
-  // and the only clue was silence. A driver can't check the screen mid-drive (dangerous),
-  // so ~10 seconds of total silence now raises the SAME no_signal issue the error streak
-  // does. That plays the existing spoken warning — the tour's own PCV (Professional Cloned
-  // Voice) no-signal recording, or the built-in voice as fallback — which already tells the
-  // driver to press the Play button to keep listening, and works offline because "Stay Safe
-  // Offline" keeps both the tour audio and the PCV alert file on the device (the built-in
-  // voice needs no network at all). Once-per-episode is preserved by the existing
-  // spokenGpsIssueRef guard: a second interval tick while the issue is still up does
-  // nothing (gpsIssueRef below), and the warning re-arms automatically once a fix clears it.
+  // no-signal warning above never fired: no red banner, nothing triggered, and the only clue
+  // was silence. A driver can't check the screen mid-drive (dangerous), so ~10 seconds of
+  // total silence now raises the SAME no_signal issue the error streak does.
+  //
+  // Since 2026-12-14 (Enda) that issue is visual only: it raises the red banner and the
+  // status-bar warning, and nothing is spoken. The tour simply carries on in Stay Safe
+  // Offline — the clip already playing finishes normally and the Play button is there for
+  // the next one. The GPS watch is still restarted on the longer silence below, exactly as
+  // before, so a dropped watch recovers on its own.
   // Silent-by-design moments never reach it: lastFixAtRef is stamped on Start, on every fix
   // AND every error callback, and again on each 15s watch restart.
   const GPS_SILENCE_WARN_MS = 10000;
@@ -758,7 +757,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
       if (statusRef.current !== 'running') return;
       const silentMs = Date.now() - lastFixAtRef.current;
       if (silentMs >= GPS_SILENCE_WARN_MS && !gpsIssueRef.current) {
-        tourLogService.logWarning(`No GPS activity for ${Math.round(silentMs / 1000)}s - raising spoken no-signal warning`);
+        tourLogService.logWarning(`No GPS activity for ${Math.round(silentMs / 1000)}s - showing no-signal warning (no audio)`);
         setGpsIssue({ kind: 'no_signal', message: t('player.gpsUnavailable') });
       }
       if (silentMs >= GPS_SILENCE_RESTART_MS) restartGpsWatch(`no GPS activity for ${Math.round(silentMs / 1000)}s`);
@@ -1248,11 +1247,17 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     }
   }, [duckNarration, unduckNarration, speak]);
 
-  // Spoken (text-to-speech) GPS-trouble alert — per Enda: a driver shouldn't have to look at
-  // the screen to find out narration has stopped triggering, so this reads the same news the
-  // red banner shows out loud, once per issue episode (see spokenGpsIssueRef above), and
-  // points them at the manual Play button. Deliberately separate from — and never blocks —
-  // the tour's own narration audio, which keeps using audioService/playerRef untouched.
+  // Spoken (text-to-speech) GPS alert — ONLY for a sustained 'low_accuracy' issue now.
+  //
+  // Per Enda (2026-12-14): losing GPS must never make the app talk. The tour drops silently
+  // into Stay Safe Offline — the narration in progress plays on, unducked, to its own end, and
+  // the customer carries on with the Play button if signal is still missing. So a 'no_signal'
+  // issue is now visual only (see the effect below); nothing is ever spoken for it, and the
+  // no-signal PCV recording / built-in voice are not used at all.
+  //
+  // A 'low_accuracy' issue (GPS is present but too imprecise to use) still speaks exactly as
+  // it always has, as does the off-route and speed reminders — those are genuine warnings,
+  // not a missing signal.
   const speakGpsIssueAlert = useCallback((kind) => {
     const text = kind === 'low_accuracy'
       ? t('player.gpsIssueSpokenLowAccuracy')
@@ -1264,11 +1269,14 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   }, [t, walk, playSystemAlert]);
 
   useEffect(() => {
-    const active = !!gpsIssue && status === 'running';
+    // 'no_signal' deliberately never speaks (Enda, 2026-12-14): losing GPS is a silent
+    // switch to Stay Safe Offline, never an announcement that ducks or interrupts the
+    // narration. Only the 'low_accuracy' issue speaks, once per episode, as before.
+    const active = gpsIssue?.kind === 'low_accuracy' && status === 'running';
     if (active) {
       if (!spokenGpsIssueRef.current) {
         spokenGpsIssueRef.current = true;
-        speakGpsIssueAlert(gpsIssue.kind);
+        speakGpsIssueAlert('low_accuracy');
       }
     } else {
       spokenGpsIssueRef.current = false;
