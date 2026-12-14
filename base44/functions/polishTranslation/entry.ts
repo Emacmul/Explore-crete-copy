@@ -44,9 +44,11 @@ import {
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
-// The model every polish call uses. One line to change if Anthropic retires it.
-const ANTHROPIC_MODEL = 'claude-sonnet-4-5-20250929';
-const MAX_OUTPUT_TOKENS = 8192;
+// The model every polish call uses. Sonnet, and the id is Anthropic's own (this call goes
+// straight to api.anthropic.com, not through Base44). 'claude-sonnet-4-5-20250929' was
+// retired by Anthropic on 2026-11-30 and now answers 404, so it must never come back here.
+const ANTHROPIC_MODEL = 'claude-sonnet-5';
+const MAX_OUTPUT_TOKENS = 16000;
 const JSON_ONLY_SYSTEM =
   'You reply with a single valid JSON object and nothing else: no prose, no markdown, no code fences.';
 
@@ -73,8 +75,11 @@ const TOUR_LABELS: Record<string, string> = {
 // A batch is deliberately small: a stop's narration alone can be a long paragraph, and a
 // malformed answer from one oversized call would cost the whole batch. Several texts per
 // call is still far cheaper than a call per line.
-const MAX_ITEMS_PER_CALL = 8;
-const MAX_CHARS_PER_CALL = 6000;
+// Raised from 8 texts / 6,000 characters (2026-12-14): fewer, fuller calls. Forty short
+// texts per call is still small enough that one malformed answer cannot cost a whole
+// tour, and the character cap stays so a call holding long narrations is still bounded.
+const MAX_ITEMS_PER_CALL = 40;
+const MAX_CHARS_PER_CALL = 24000;
 
 const RTL_NAMES = ['hebrew', 'arabic'];
 
@@ -342,7 +347,14 @@ async function callClaude(prompt: string, apiKey: string) {
   const parsed = JSON.parse(text.slice(start, end + 1));
   const items = Array.isArray(parsed?.items) ? parsed.items : [];
   const terms = Array.isArray(parsed?.terms) ? parsed.terms : [];
-  return { items, terms };
+  // Anthropic reports what the call cost it, in tokens. Passed back so the run can tell an
+  // admin the real usage instead of leaving them to guess.
+  const reported = data?.usage || {};
+  return {
+    items,
+    terms,
+    usage: { input: Number(reported.input_tokens || 0), output: Number(reported.output_tokens || 0) },
+  };
 }
 
 // --- preservation checks ----------------------------------------------------------
@@ -391,9 +403,16 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
     };
   });
 
+  // Anthropic usage for this batch, summed over every call it makes — including the halves
+  // and single texts a retry splits it into, and the correction pass.
+  const usage = { input: 0, output: 0 };
+
   const ask = async (subset: any[], extraNote = '') => {
     const body = buildBatchPrompt(extraNote ? `${prompt}\n${extraNote}` : prompt, subset, glossary, protectedWords);
-    return callClaude(body, apiKey);
+    const answer = await callClaude(body, apiKey);
+    usage.input += Number(answer?.usage?.input || 0);
+    usage.output += Number(answer?.usage?.output || 0);
+    return answer;
   };
 
   const apply = (subset: any[], answer: any) => {
@@ -475,6 +494,7 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
     flagged: stillBad.map((s: any) => s.item.key),
     failed: first.failed,
     terms: first.terms || [],
+    usage,
   };
 }
 
@@ -1001,6 +1021,9 @@ export default async function(req) {
         ok: true,
         row: saved,
         finished,
+        // What this one batch cost Anthropic, in tokens. The browser adds them up over the
+        // batches it drives, which is the only place a whole run's total is known.
+        usage: outcome.usage,
         protectionUnavailable,
         progress: {
           polished: saved.texts_polished,
