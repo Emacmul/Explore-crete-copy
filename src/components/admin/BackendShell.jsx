@@ -1084,7 +1084,10 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               // on an English master whose every waypoint is already marked done.
               underTabsActions={
                 <>
-                  {!editingWalk.clone_of && !isRtlLanguage(editingWalk.target_language) && (
+                  {/* Export/Import corrected texts: admins only (Enda, 2026-12-14) — the
+                      corrected texts now come back automatically, so narrators no longer
+                      need these two buttons. */}
+                  {(isAdmin || isSuperAdmin) && !editingWalk.clone_of && !isRtlLanguage(editingWalk.target_language) && (
                     <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
                   )}
                   {!editingWalk.clone_of && allWaypointsDone && (

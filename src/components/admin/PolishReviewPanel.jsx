@@ -150,15 +150,19 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
         {/* The Word round trip belongs here, on the second line under the two buttons
             (Enda, 2026-12-14): export the texts, correct them in Word, import them back —
             and undo the last import — right where the texts are being worked on. Hebrew and
-            Arabic clones keep their existing system: no Word round trip, exactly as before. */}
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-700/70 pt-3">
-          <span className="text-xs text-slate-400">Word round trip:</span>
-          {isRtlLanguage(walk.target_language) ? (
-            <span className="text-xs text-slate-500">Not offered for this language.</span>
-          ) : (
-            <TourTextTools walk={walk} onImported={onTextsChanged} />
-          )}
-        </div>
+            Arabic clones keep their existing system: no Word round trip, exactly as before.
+            Admins only (Enda, 2026-12-14): the corrected texts now come back automatically,
+            so a narrator no longer needs these two buttons. */}
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-700/70 pt-3">
+            <span className="text-xs text-slate-400">Word round trip:</span>
+            {isRtlLanguage(walk.target_language) ? (
+              <span className="text-xs text-slate-500">Not offered for this language.</span>
+            ) : (
+              <TourTextTools walk={walk} onImported={onTextsChanged} />
+            )}
+          </div>
+        )}
 
         {reviewed && (
           <p className="text-xs text-emerald-300">
