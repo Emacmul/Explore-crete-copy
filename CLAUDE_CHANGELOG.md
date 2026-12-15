@@ -85,6 +85,28 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-15 — No-GPS and Weak-GPS messages removed completely (Enda)
+Why: Enda's decision. Stay Safe Offline (the Play buttons) carries the tour when GPS drops;
+the spoken/visual GPS alerts only "broke the spell". Base44's earlier removal was incomplete
+(weak-GPS alert still spoken, red no-signal banner still shown).
+- Tour player (DrivingTourPlayer.jsx): no banner, no status label, no spoken alert for a
+  missing or weak GPS signal. Silence watchdog still restarts the GPS watch; it now only
+  logs (once per silent spell). The spoken GPS alert function/effect and spokenGpsIssueRef
+  are gone. KEPT: the "location permission refused" notice (err.code 1) — the only GPS
+  notice left (kind 'permission_denied'); clears on any fix.
+- DrivingPlayerStatusCards.jsx: no amber "weak signal" suffix on the coordinates line.
+- Admin: the two GPS boxes removed from System messages panel, Polish review panel,
+  new-tour defaults (WalkEditor), BackendShell field lists.
+- Offline download (offlineStorage.jsx) no longer fetches the two GPS audio files.
+- Backend: translateScript and polishTranslation no longer translate/polish the two fields;
+  shared languageRuleLearning.ts, protectedTermGuard.ts, narratorWalkFields.ts lists trimmed.
+- KEPT unchanged on purpose: safety-notes GPS advice (defaultSafetyNotes, explains Stay Safe
+  Offline); Walk.jsonc schema fields (old data harmless); i18n keys; cloneWalkForBackend
+  still blanks the old GPS audio fields on a clone (harmless clean-up).
+- Redeploy needed: translateScript, polishTranslation, plus every function using the changed
+  shared files: cloneWalkForBackend, getWalksForBackend, importTourTexts, saveWalkForBackend.
+- Checked: vite build OK; player files lint clean; backend files compile.
+
 ## 2026-09-23 (follow-up 250) — ScrollArea library fix (defensive) + likely explanation for the "still cut off on phone" screenshot: an old cached version
 Why: Enda sent a phone screenshot showing "Draft — Admin Preview Only" and "Driving Mode — Read Before Starting" still cut off on the right, saying the earlier phone-width fix (follow-up 243) hadn't actually solved it — it now just clips instead of letting him scroll right to see it.
 Frontend only — NO backend function changed.

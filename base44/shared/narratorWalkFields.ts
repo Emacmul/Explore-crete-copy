@@ -40,8 +40,8 @@
 // tour-level text a narrator translates/edits and generates PCV audio for, exactly like
 // description/safety_notes already are — so both the text and the resulting audio URL
 // belong on the SAME read/write lists as those two, not a separate mechanism.
-const SYSTEM_MESSAGE_TEXT_FIELDS = ['off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text'];
-const SYSTEM_MESSAGE_AUDIO_FIELDS = ['off_route_audio_url', 'gps_no_signal_audio_url', 'gps_low_accuracy_audio_url', 'speed_hint_audio_url'];
+const SYSTEM_MESSAGE_TEXT_FIELDS = ['off_route_text', 'speed_hint_text'];
+const SYSTEM_MESSAGE_AUDIO_FIELDS = ['off_route_audio_url', 'speed_hint_audio_url'];
 
 export const NARRATOR_WALK_WRITE_FIELDS = ['name', 'description', 'safety_notes', 'finished', ...SYSTEM_MESSAGE_TEXT_FIELDS, ...SYSTEM_MESSAGE_AUDIO_FIELDS];
 
@@ -118,15 +118,13 @@ export function pickNarratorMasterSummary(walk: any) {
     admin_completed: walk.admin_completed,
     target_language: String(walk.target_language || 'English').trim(),
     // The English text a narrator translates stays visible to them: the two General-tab
-    // boxes (About this walk / Before You Set Off) and the four spoken system messages of a
+    // boxes (About this walk / Before You Set Off) and the two spoken system messages of a
     // walkabout/driveabout are shown read-only beside her translation (per the Hebrew
-    // narrator's request, 2026-11-12). All six are customer-facing text, never route or
+    // narrator's request, 2026-11-12; the two GPS messages were removed 2026-12-15). All four are customer-facing text, never route or
     // admin data.
     description: walk.description,
     safety_notes: walk.safety_notes,
     off_route_text: walk.off_route_text,
-    gps_no_signal_text: walk.gps_no_signal_text,
-    gps_low_accuracy_text: walk.gps_low_accuracy_text,
     speed_hint_text: walk.speed_hint_text,
   };
 }

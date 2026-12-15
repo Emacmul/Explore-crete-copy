@@ -77,11 +77,9 @@ export default async function(req) {
     // used to speak with the phone's built-in voice, used as a fallback source text so
     // translation works immediately even for an older master that hasn't explicitly saved
     // these fields yet.
-    const SYSTEM_MESSAGE_FIELDS = ['off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text'];
+    const SYSTEM_MESSAGE_FIELDS = ['off_route_text', 'speed_hint_text'];
     const SYSTEM_MESSAGE_DEFAULTS: Record<string, string> = {
       off_route_text: "It looks like you've gone off the planned route. Please check your map to get back on track. I'll carry on with the tour once you're back on the route.",
-      gps_no_signal_text: "We're experiencing a GPS signal problem due to your surroundings. This is not an app failure. If your narration doesn't resume, press the Play button on your screen to continue listening to your tour.",
-      gps_low_accuracy_text: "Your GPS signal is too weak to pinpoint your location right now, due to your surroundings. This is not an app failure. If your narration doesn't resume, press the Play button on your screen to continue listening to your tour.",
       speed_hint_text: "A friendly note: you're driving a little faster than this tour is timed for. If you ease off a bit, the story will stay in step with the road. You can switch these reminders off on the screen, and I won't mention it again for a good while.",
     };
     const WALK_LEVEL_FIELDS = ['description', 'safety_notes', ...SYSTEM_MESSAGE_FIELDS];
@@ -89,8 +87,6 @@ export default async function(req) {
     const isWaypointField = field && Number.isInteger(waypointIndex) && waypointIndex >= 0;
     const SYSTEM_MESSAGE_LABELS: Record<string, string> = {
       off_route_text: 'off-route voice message',
-      gps_no_signal_text: 'no-GPS-signal voice message',
-      gps_low_accuracy_text: 'weak-GPS voice message',
       speed_hint_text: 'driving-too-fast voice message',
     };
     function fieldLabel(f: string, waypointScoped: boolean): string {

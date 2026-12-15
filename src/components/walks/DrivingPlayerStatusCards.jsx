@@ -13,7 +13,7 @@ import { wpKeyFor } from '@/lib/drivingPlayerHelpers';
 export default function DrivingPlayerStatusCards({
   t, status, statusMeta,
   gpsIssueActive, gpsIssue, gpsIssueTitle, offRouteActive,
-  currentPos, gpsAccuracy, accuracyIsWeak, lastTriggered,
+  currentPos, gpsAccuracy, lastTriggered,
   showResumeCard, resumeWp, resumeError, handleResumeNarration, canStart, savedOffline,
   nextStopActive, nextStop, playTriggerAudio,
 }) {
@@ -31,10 +31,9 @@ export default function DrivingPlayerStatusCards({
             {statusMeta.label}
           </div>
           {currentPos && (
-            <div className={`text-xs font-mono ${accuracyIsWeak ? 'text-amber-400' : 'text-slate-500'}`}>
+            <div className="text-xs font-mono text-slate-500">
               {currentPos[0].toFixed(5)}, {currentPos[1].toFixed(5)}
               {gpsAccuracy != null && ` (±${Math.round(gpsAccuracy)}m)`}
-              {accuracyIsWeak && ` — ${t('player.gpsWeakSignal')}`}
             </div>
           )}
         </div>
@@ -114,10 +113,9 @@ export default function DrivingPlayerStatusCards({
         </div>
       )}
 
-      {/* GPS sustained-failure / sustained-too-imprecise warning — per audit finding U-07,
-          this must be genuinely hard to miss, not a small status-bar colour change alone.
-          A 'no_signal' issue stays up until a fresh fix of any accuracy comes back in; a
-          'low_accuracy' issue needs a fix that's actually precise enough. */}
+      {/* Location-permission-refused notice — the only GPS notice left. Since 2026-12-15
+          (Enda) a missing or weak GPS signal shows nothing at all: Stay Safe Offline carries
+          the tour. Clears as soon as any GPS fix comes in. */}
       {gpsIssueActive && (
         <div className="mx-4 mb-3 flex items-start gap-2 bg-red-900/30 border border-red-600 rounded-lg px-3 py-2">
           <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />

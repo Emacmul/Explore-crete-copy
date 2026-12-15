@@ -201,7 +201,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     let current = saved;
     try {
       report('Translating the tour’s title, description and safety notes…');
-      const tourFields = ['name', 'safety_notes', 'description', 'off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text'];
+      const tourFields = ['name', 'safety_notes', 'description', 'off_route_text', 'speed_hint_text'];
 
       // One translation task per TOUR-LEVEL field — all fired in parallel. Each task records
       // where its result goes so a single patch can be assembled and saved in ONE call.
@@ -681,7 +681,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // SystemMessagesPanel.jsx. Only meaningful for a driving_audio_tour (a plain Walk/Hike
   // has no GPS/off-route/speed alerts at all). Fail-fast client-side check only; the real,
   // unbypassable gate is the matching check in saveWalkForBackend.
-  const SYSTEM_MESSAGE_AUDIO_FIELDS = ['off_route_audio_url', 'gps_no_signal_audio_url', 'gps_low_accuracy_audio_url', 'speed_hint_audio_url'];
+  const SYSTEM_MESSAGE_AUDIO_FIELDS = ['off_route_audio_url', 'speed_hint_audio_url'];
   const getMissingSystemMessageAudio = (walkId) => {
     const walk = walks.find(w => w.id === walkId);
     if (!walk || walk.route_type !== 'driving_audio_tour') return [];

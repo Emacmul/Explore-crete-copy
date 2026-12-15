@@ -70,8 +70,6 @@ const TOUR_FIELDS = [
   'description',
   'safety_notes',
   'off_route_text',
-  'gps_no_signal_text',
-  'gps_low_accuracy_text',
   'speed_hint_text',
 ];
 
@@ -80,8 +78,6 @@ const TOUR_LABELS: Record<string, string> = {
   description: 'Tour description',
   safety_notes: 'Safety notes',
   off_route_text: 'Off-route message',
-  gps_no_signal_text: 'No-GPS message',
-  gps_low_accuracy_text: 'Weak-GPS message',
   speed_hint_text: 'Speed message',
 };
 

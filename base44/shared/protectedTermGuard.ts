@@ -111,7 +111,7 @@ const LATIN_ONLY = /^[A-Za-z\u00C0-\u024F'’-]+$/;
 
 function masterStrings(master: any): string[] {
   const out: string[] = [];
-  for (const f of ['name', 'description', 'safety_notes', 'off_route_text', 'gps_no_signal_text', 'gps_low_accuracy_text', 'speed_hint_text']) {
+  for (const f of ['name', 'description', 'safety_notes', 'off_route_text', 'speed_hint_text']) {
     if (master?.[f]) out.push(String(master[f]));
   }
   for (const wp of Array.isArray(master?.waypoints) ? master.waypoints : []) {
@@ -171,8 +171,6 @@ const TOUR_TEXT_FIELDS = [
   'description',
   'safety_notes',
   'off_route_text',
-  'gps_no_signal_text',
-  'gps_low_accuracy_text',
   'speed_hint_text',
 ];
 
@@ -181,8 +179,6 @@ const TOUR_TEXT_LABELS: Record<string, string> = {
   description: 'Tour description',
   safety_notes: 'Safety notes',
   off_route_text: 'Off-route message',
-  gps_no_signal_text: 'No-GPS message',
-  gps_low_accuracy_text: 'Weak-GPS message',
   speed_hint_text: 'Speed message',
 };
 

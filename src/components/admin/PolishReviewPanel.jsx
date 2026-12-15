@@ -25,8 +25,6 @@ const TOUR_TEXTS = [
   { field: 'description', label: 'Tour description', rows: 5 },
   { field: 'safety_notes', label: 'Safety notes', rows: 4 },
   { field: 'off_route_text', label: 'Off-route message', rows: 3 },
-  { field: 'gps_no_signal_text', label: 'No-GPS message', rows: 3 },
-  { field: 'gps_low_accuracy_text', label: 'Weak-GPS message', rows: 3 },
   { field: 'speed_hint_text', label: 'Speed message', rows: 3 },
 ];
 

@@ -27,8 +27,6 @@ import OriginalEnglishText from '@/components/admin/OriginalEnglishText';
 // stop: they're set once here and pulled from the tour wherever an event triggers them.
 const MESSAGES = [
   { field: 'off_route_text', audioField: 'off_route_audio_url', label: 'Off-route alert' },
-  { field: 'gps_no_signal_text', audioField: 'gps_no_signal_audio_url', label: 'No GPS signal alert' },
-  { field: 'gps_low_accuracy_text', audioField: 'gps_low_accuracy_audio_url', label: 'Weak GPS signal alert' },
   { field: 'speed_hint_text', audioField: 'speed_hint_audio_url', label: 'Driving-too-fast reminder' },
 ];
 

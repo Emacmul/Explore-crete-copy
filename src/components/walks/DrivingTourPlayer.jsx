@@ -10,7 +10,7 @@ import { loadResumeSnapshot, saveResumeSnapshot, touchResumeTime, clearResumeSna
 import {
   haversine, wpKeyFor, lastPositionStorageKey, loadPlayedKeys, savePlayedKeys,
   GPS_ACCURACY_HARD_CAP_M, LATE_PLAY_MAX_DISTANCE_M, NARRATION_DUCK_VOLUME, fixIsTrustworthy,
-  GPS_ERROR_STREAK_THRESHOLD, OFF_ROUTE_DISTANCE_M, ON_ROUTE_RECOVER_M,
+  OFF_ROUTE_DISTANCE_M, ON_ROUTE_RECOVER_M,
   OFF_ROUTE_STREAK_THRESHOLD, nearestTrailDistanceM, loadPassedSecondaryIds,
 } from '@/lib/drivingPlayerHelpers';
 import * as tourLogService from '@/lib/tourLogService';
@@ -104,19 +104,14 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // app, so the tour's GPS watch, position and narration are untouched while they shoot.
   const [cameraOpen, setCameraOpen] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  // Non-null while GPS has sustained-failed OR sustained-stayed-too-imprecise-to-use (see
-  // GPS_ERROR_STREAK_THRESHOLD above) — { kind: 'no_signal' | 'low_accuracy', message }.
-  // Drives the visible red warning. A 'no_signal' issue clears the moment any fix, even a
-  // low-accuracy one, comes back in. A 'low_accuracy' issue additionally requires that fix
-  // to actually be precise enough to trust (audit re-check, 2026-09-09 — finding U-07: a
-  // sustained run of fixes that keep arriving but stay too imprecise for any waypoint used
-  // to raise no warning at all, leaving the screen looking reassuring while nothing could
-  // ever trigger).
+  // Non-null only while the customer has refused this app access to their location —
+  // { kind: 'permission_denied', message }. Drives the visible red notice. Since 2026-12-15
+  // (Enda) a missing or weak GPS signal no longer raises any notice at all (see onGpsError
+  // and the silence watchdog); this clears the moment any fix comes in.
   const [gpsIssue, setGpsIssue] = useState(null);
-  // Live mirror of gpsIssue for the silence watchdog's interval closure (created once per
-  // status change, so it would otherwise see a stale gpsIssue) — see GPS_SILENCE_WARN_MS.
-  const gpsIssueRef = useRef(null);
-  gpsIssueRef.current = gpsIssue;
+  // Logs one "no GPS activity" note per silent spell (see the silence watchdog) instead of
+  // every 5 seconds. Reset whenever GPS speaks again (any fix or error callback).
+  const gpsSilenceLoggedRef = useRef(false);
   const gpsErrorStreakRef = useRef(0);
   const gpsAccuracyStreakRef = useRef(0);
   // Set true the first time THIS device reports a real (finite) accuracy value this page
@@ -124,19 +119,13 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // Used by isFixUsable below (audit re-check, 2026-09-09 — third pass, finding U-08
   // refinement).
   const deviceReportsAccuracyRef = useRef(false);
-  // True once the spoken GPS-trouble alert has been read out for the CURRENT gpsIssue
-  // episode — reset to false the moment the issue clears, so a later, separate GPS problem
-  // during the same drive is announced again. Prevents the alert repeating on every single
-  // GPS fix/error while one sustained issue is ongoing (see the effect below).
-  const spokenGpsIssueRef = useRef(false);
   // True while a trusted GPS fix says the driver is sustainedly far from the recorded
   // route line — a genuine wrong turn, not a GPS reliability problem (see
   // OFF_ROUTE_DISTANCE_M above). Deliberately separate from gpsIssue: that state means the
   // fix itself can't be trusted; this one only ever gets set from a fix that WAS trusted.
   const [offRoute, setOffRoute] = useState(false);
   const offRouteStreakRef = useRef(0);
-  // Same "announce once per episode" pattern as spokenGpsIssueRef, kept as its own ref so
-  // the two spoken alerts never interfere with each other's timing.
+  // "Announce once per episode" flag for the spoken off-route alert.
   const offRouteAnnouncedRef = useRef(false);
   // How many spoken alerts currently want narration paused ("ducked") — a count, not a
   // flag, so two alerts that queue back-to-back (see speak() below, follow-up 157) keep
@@ -741,7 +730,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // fixes AND no error callbacks — so onGpsError's error streak never built up and the
   // no-signal warning above never fired: no red banner, nothing triggered, and the only clue
   // was silence. A driver can't check the screen mid-drive (dangerous), so ~10 seconds of
-  // total silence now raises the SAME no_signal issue the error streak does.
+  // total silence was made to raise a warning too. (Removed again on 2026-12-15, see below.)
   //
   // Since 2026-12-14 (Enda) that issue is visual only: it raises the red banner and the
   // status-bar warning, and nothing is spoken. The tour simply carries on in Stay Safe
@@ -756,9 +745,11 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     const timer = setInterval(() => {
       if (statusRef.current !== 'running') return;
       const silentMs = Date.now() - lastFixAtRef.current;
-      if (silentMs >= GPS_SILENCE_WARN_MS && !gpsIssueRef.current) {
-        tourLogService.logWarning(`No GPS activity for ${Math.round(silentMs / 1000)}s - showing no-signal warning (no audio)`);
-        setGpsIssue({ kind: 'no_signal', message: t('player.gpsUnavailable') });
+      // Since 2026-12-15 (Enda): no warning of any kind is shown or spoken for missing GPS.
+      // Stay Safe Offline carries the tour; this only logs it for the tour debug log.
+      if (silentMs >= GPS_SILENCE_WARN_MS && !gpsSilenceLoggedRef.current) {
+        gpsSilenceLoggedRef.current = true;
+        tourLogService.logWarning(`No GPS activity for ${Math.round(silentMs / 1000)}s - nothing shown (Stay Safe Offline)`);
       }
       if (silentMs >= GPS_SILENCE_RESTART_MS) restartGpsWatch(`no GPS activity for ${Math.round(silentMs / 1000)}s`);
     }, 5000);
@@ -837,22 +828,19 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
         // still reject per-waypoint — means GPS itself is working again, so a "no signal"
         // warning clears here regardless of that fix's quality.
         gpsErrorStreakRef.current = 0;
+        gpsSilenceLoggedRef.current = false;
+        // Any fix at all means location access is working, so a "location permission
+        // refused" notice (the only GPS notice left, see onGpsError) clears here.
+        setGpsIssue(null);
 
+        // Since 2026-12-15 (Enda): an imprecise fix no longer raises any warning, visual or
+        // spoken. evaluateTriggers still ignores fixes too imprecise to trust, and Stay Safe
+        // Offline's Play buttons carry the tour meanwhile. The streak is only logged.
         const accuracyOk = isFixUsable(accuracy, GPS_ACCURACY_HARD_CAP_M);
         if (accuracyOk) {
-          // A genuinely usable fix — also clears a sustained "too imprecise" warning.
           gpsAccuracyStreakRef.current = 0;
-          setGpsIssue(null);
         } else {
-          // A single imprecise fix still isn't alarming on its own — mountain terrain does
-          // this normally — so this only surfaces after GPS_ERROR_STREAK_THRESHOLD in a row,
-          // the same "don't nag over one bad fix" threshold the no-signal case uses.
           gpsAccuracyStreakRef.current += 1;
-          if (gpsAccuracyStreakRef.current >= GPS_ERROR_STREAK_THRESHOLD) {
-            setGpsIssue({ kind: 'low_accuracy', message: t('player.gpsAccuracyWeak') });
-          } else {
-            setGpsIssue(null);
-          }
         }
 
         setCurrentPos([latitude, longitude]);
@@ -884,7 +872,6 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
             statusRef.current !== 'running'
             || narrationDuckCountRef.current > 0
             || (typeof window !== 'undefined' && window.speechSynthesis?.speaking === true)
-            || spokenGpsIssueRef.current
             || offRouteAnnouncedRef.current;
           if (speedMonitorRef.current.sample({ nowMs, speedKmh, accuracyM: accuracy, quiet })) {
             playSystemAlert(walk?.speed_hint_audio_url, t('player.speedHintSpoken'));
@@ -894,19 +881,18 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     const onGpsError = (err) => {
         // An error callback still proves the watch is alive - only TOTAL silence triggers a restart.
         lastFixAtRef.current = Date.now();
+        gpsSilenceLoggedRef.current = false;
         tourLogService.logWarning(`GPS error: ${err.message}`);
-        // Per audit finding U-07: a permission denial never recovers on its own, so it's
-        // treated as sustained immediately. Anything else (timeout, position
-        // unavailable) only becomes a visible warning after GPS_ERROR_STREAK_THRESHOLD
-        // consecutive failures, so a single brief blip (a tunnel, a tall building)
-        // doesn't needlessly alarm the driver.
+        // Since 2026-12-15 (Enda): only a refused location permission is shown to the
+        // customer — it never recovers on its own, so they need to know. A missing or weak
+        // signal shows and says nothing; Stay Safe Offline carries the tour.
         const isPermissionDenied = err.code === 1;
         gpsErrorStreakRef.current += 1;
-        if (isPermissionDenied || gpsErrorStreakRef.current >= GPS_ERROR_STREAK_THRESHOLD) {
+        if (isPermissionDenied) {
           setGpsIssue({
-            kind: 'no_signal',
+            kind: 'permission_denied',
             code: err.code,
-            message: isPermissionDenied ? t('player.gpsPermissionDenied') : t('player.gpsUnavailable'),
+            message: t('player.gpsPermissionDenied'),
           });
         }
     };
@@ -1087,7 +1073,6 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     // still speaking when Stop was pressed) would no-op on it anyway — reset the count
     // directly too, so a fresh Start Tour never inherits a stale duck count from before.
     narrationDuckCountRef.current = 0;
-    spokenGpsIssueRef.current = false;
     offRouteStreakRef.current = 0;
     offRouteAnnouncedRef.current = false;
     // A deliberate "Stop tour" is NOT an interruption — nothing is offered for
@@ -1247,41 +1232,9 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     }
   }, [duckNarration, unduckNarration, speak]);
 
-  // Spoken (text-to-speech) GPS alert — ONLY for a sustained 'low_accuracy' issue now.
-  //
-  // Per Enda (2026-12-14): losing GPS must never make the app talk. The tour drops silently
-  // into Stay Safe Offline — the narration in progress plays on, unducked, to its own end, and
-  // the customer carries on with the Play button if signal is still missing. So a 'no_signal'
-  // issue is now visual only (see the effect below); nothing is ever spoken for it, and the
-  // no-signal PCV recording / built-in voice are not used at all.
-  //
-  // A 'low_accuracy' issue (GPS is present but too imprecise to use) still speaks exactly as
-  // it always has, as does the off-route and speed reminders — those are genuine warnings,
-  // not a missing signal.
-  const speakGpsIssueAlert = useCallback((kind) => {
-    const text = kind === 'low_accuracy'
-      ? t('player.gpsIssueSpokenLowAccuracy')
-      : t('player.gpsIssueSpokenNoSignal');
-    const audioUrl = kind === 'low_accuracy'
-      ? walk?.gps_low_accuracy_audio_url
-      : walk?.gps_no_signal_audio_url;
-    playSystemAlert(audioUrl, text, (spoken) => tourLogService.logSpokenAlert(kind, spoken));
-  }, [t, walk, playSystemAlert]);
-
-  useEffect(() => {
-    // 'no_signal' deliberately never speaks (Enda, 2026-12-14): losing GPS is a silent
-    // switch to Stay Safe Offline, never an announcement that ducks or interrupts the
-    // narration. Only the 'low_accuracy' issue speaks, once per episode, as before.
-    const active = gpsIssue?.kind === 'low_accuracy' && status === 'running';
-    if (active) {
-      if (!spokenGpsIssueRef.current) {
-        spokenGpsIssueRef.current = true;
-        speakGpsIssueAlert('low_accuracy');
-      }
-    } else {
-      spokenGpsIssueRef.current = false;
-    }
-  }, [gpsIssue, status, speakGpsIssueAlert]);
+  // The spoken GPS alerts (no signal / weak signal) were removed completely on 2026-12-15
+  // (Enda): a test walker said the alert "broke the spell" of the whole tour. Losing or
+  // weakening GPS is now silent; Stay Safe Offline carries the tour.
 
   // Spoken off-route alert — per Anoushka/Enda: read out once per off-route episode (see
   // offRouteAnnouncedRef above), same pattern as the GPS-trouble alert just above but a
@@ -1355,11 +1308,10 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // during a running tour, the status bar must never keep showing a reassuring green
   // "running" — see audit findings U-07 (2026-09-09 original review and re-check).
   const gpsIssueActive = !!gpsIssue && status === 'running';
-  const gpsIssueTitle = gpsIssue?.kind === 'low_accuracy' ? t('player.gpsAccuracyIssueTitle') : t('player.gpsIssueTitle');
+  const gpsIssueTitle = t('player.gpsIssueTitle');
   const statusMeta = gpsIssueActive
     ? { label: gpsIssueTitle, color: 'text-red-400' }
     : STATUS[status];
-  const accuracyIsWeak = gpsAccuracy != null && gpsAccuracy > GPS_ACCURACY_HARD_CAP_M;
   // Shown in amber, not red — deliberately distinct from the GPS-issue banner above. Red
   // there means "GPS itself is unreliable right now"; this means GPS is working fine and
   // says the driver is genuinely off the route, a different problem needing a different
@@ -1371,7 +1323,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // button that matters right now. This card is ALWAYS visible while the tour is running
   // — deliberately NOT gated behind gpsIssueActive/offRouteActive, which can take a
   // streak of bad fixes before the app even notices anything's wrong (see
-  // GPS_ERROR_STREAK_THRESHOLD/OFF_ROUTE_STREAK_THRESHOLD above) — so it's already on
+  // OFF_ROUTE_STREAK_THRESHOLD above) — so it's already on
   // screen before any warning would even appear, not after.
   //
   // Shows the NEXT untriggered stop in sequence, not the geographically nearest one —
@@ -1422,7 +1374,6 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
         offRouteActive={offRouteActive}
         currentPos={currentPos}
         gpsAccuracy={gpsAccuracy}
-        accuracyIsWeak={accuracyIsWeak}
         lastTriggered={lastTriggered}
         showResumeCard={showResumeCard}
         resumeWp={resumeWp}
