@@ -39,6 +39,7 @@ import { findAssociation, loadProductRegister, syncProductAssociations } from '.
 import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
 import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 
+
 // NOTE (2026-09-25): this function's DEPLOYMENT is wedged — four re-saves across two
 // days never reached the deployed endpoint, which still runs pre-lock code. The
 // reviewed logic, lock included, is also deployed as saveWalkForBackendV2 (verified:
