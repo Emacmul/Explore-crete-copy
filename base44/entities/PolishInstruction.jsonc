@@ -18,7 +18,7 @@
         "green",
         "gray"
       ],
-      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; model = which Claude model polishes that language (field 'model'); settings = the on/off switch, the credit allowance, the estimated credits per call and the retry limit (one row, language empty)."
+      "description": "What this row holds: general = the main Claude editorial instruction; rules = the language rules for one language; notes = the admin's own extra language notes for one language; model = which Claude model polishes that language (field 'model'); settings = the on/off switch, the credit allowance, the estimated credits per call, the retry limit and the narration break format (one row, language empty)."
     },
     "language": {
       "type": "string",
@@ -65,6 +65,10 @@
       "type": "number",
       "default": 2,
       "description": "Scope 'settings' only: how many times one text is retried before it is reported as not polished."
+    },
+    "break_format": {
+      "type": "string",
+      "description": "Scope 'settings' only: how a pause is written when a tour's narration is downloaded for ElevenLabs (2026-12-15). Breaks are stored in the narration as <break .../> tags; the download writes each one in THIS format, e.g. <break time=\"1s\"/>. If ElevenLabs changes its expected format, an admin changes this one value and every later download follows \u2014 no tour text is touched. Empty means the built-in <break time=\"1s\"/>."
     },
     "updated_by_email": {
       "type": "string",

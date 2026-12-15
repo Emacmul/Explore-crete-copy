@@ -35,6 +35,10 @@ import {
   waypointImageCount,
   newWaypointUid,
 } from '../../shared/tourTextFields.ts';
+// Protected-term lock (Enda, 2026-12-15): a Word import is checked exactly like a save — a
+// respelled name in the file is refused, and the file changes nothing at all.
+import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
+import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
 
 export default async function(req) {
   try {
@@ -273,6 +277,26 @@ export default async function(req) {
     const tourFieldsChanged = Object.keys(tourPatch).length;
     if (previous.length === 0 && tourFieldsChanged === 0) {
       return Response.json({ ok: true, titles: 0, descriptions: 0, narrations: 0, captions: 0, tour_fields: 0, note: 'The file matches the tour exactly — nothing needed changing.' });
+    }
+
+    // Protected-term lock (Enda, 2026-12-15): the same mechanical check as a save. A term
+    // from the English that the file changed, translated, transliterated or gave an ending
+    // refuses the import, naming the term and where it is wrong; nothing is written.
+    const master = walk.clone_of
+      ? await base44.asServiceRole.entities.Walk.get(String(walk.clone_of)).catch(() => null)
+      : null;
+    if (master) {
+      const words = await fetchPronunciationWords().catch(() => null);
+      if (words && words.length > 0) {
+        const unlocked = await loadUnlockedTerms(base44, walk.id);
+        const violations = violationsForPairs(pairsFromTourPatch(master, { ...tourPatch, waypoints: next }, walk), words, unlocked);
+        if (violations.length > 0) {
+          return Response.json({
+            error: describeViolations(violations),
+            violations,
+          }, { status: 409 });
+        }
+      }
     }
 
     // One write, all of it or none of it — the tour's own texts and the waypoints together.

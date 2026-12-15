@@ -1,0 +1,104 @@
+{
+  "name": "LanguageRule",
+  "type": "object",
+  "properties": {
+    "language": {
+      "type": "string",
+      "description": "The narration language this rule is for (e.g. 'Dutch'). Rules are per language and are sent with every polish of that language."
+    },
+    "rule": {
+      "type": "string",
+      "description": "The rule itself: ONE line, in English, with the language example, e.g. \"Use 'Ontslapenis van de Maagd' for the Dormition of the Virgin\" or \"Crete takes 'op': 'op Kreta', never 'in Kreta'\"."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "needs_decision",
+        "superseded"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ],
+      "default": "active",
+      "description": "active = in force and sent with every polish of this language; needs_decision = a learned rule that contradicts an existing rule or a protected term, so it was NOT added and waits for an admin; superseded = replaced by a merge (kept as history, never sent)."
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "learned",
+        "merged",
+        "admin"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "gray"
+      ],
+      "default": "learned",
+      "description": "Where the rule came from: learned = worked out from a narrator's own corrections at 'Mark reviewed & send'; merged = produced by the 60-rule merge; admin = typed by an admin."
+    },
+    "source_tour_id": {
+      "type": "string",
+      "description": "The translation clone the change was seen on, for tracing a rule back to its origin."
+    },
+    "source_tour_code": {
+      "type": "string",
+      "description": "Snapshot of the tour's code at the time (e.g. 'AKZ'), shown as provenance."
+    },
+    "source_stop": {
+      "type": "string",
+      "description": "The stop the change was seen on (its code/title), when the change came from a stop text. Empty for a tour-level text."
+    },
+    "narrator_email": {
+      "type": "string",
+      "description": "The narrator whose corrections produced the rule, shown as provenance."
+    },
+    "learned_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the rule was learned."
+    },
+    "conflict_with": {
+      "type": "string",
+      "description": "For a needs_decision rule: the existing rule or protected term it appears to contradict, so an admin can judge it quickly."
+    },
+    "superseded_by": {
+      "type": "string",
+      "description": "For a superseded rule: the id of the merged rule that replaced it."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "language",
+    "rule"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "name": "ProtectedTermUnlock",
+  "type": "object",
+  "properties": {
+    "walk_id": {
+      "type": "string",
+      "description": "The translation clone this waiver applies to. A waiver is always for ONE tour: unlocking a term here changes nothing on any other tour."
+    },
+    "language": {
+      "type": "string",
+      "description": "The clone's narration language, for readable listings."
+    },
+    "term": {
+      "type": "string",
+      "description": "The protected term (a LinguaGloss word) that may be changed or removed on this tour. Matched case-insensitively against the English term."
+    },
+    "unlocked_by_email": {
+      "type": "string",
+      "description": "The admin who granted the waiver \u2014 every unlock is logged here."
+    },
+    "unlocked_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the waiver was granted."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Why the term was unlocked (free-text, for the audit trail)."
+    }
+  },
+  "required": [
+    "walk_id",
+    "term"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

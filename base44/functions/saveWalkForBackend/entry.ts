@@ -34,6 +34,10 @@ import { preserveWaypointUids } from '../../shared/tourTextFields.ts';
 // Permanent CREEM product association register (2026-12-13) — an id keeps its original tour
 // family, language and environment for good; see shared/productRegister.ts.
 import { findAssociation, loadProductRegister, syncProductAssociations } from '../../shared/productRegister.ts';
+// Protected-term lock (Enda, 2026-12-15): a LinguaGloss term in the English master must
+// survive every save in exactly the same spelling. See protectedTermGuard.ts.
+import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
+import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
 
 // NOTE (2026-09-25): this function's DEPLOYMENT is wedged — four re-saves across two
 // days never reached the deployed endpoint, which still runs pre-lock code. The
@@ -418,6 +422,34 @@ export default async function(req) {
     }
     if ('segment_scripts' in patch) {
       allowed.segment_scripts = mergeNarratorSegmentScripts(existing.segment_scripts, patch.segment_scripts);
+    }
+
+    // Protected-term lock (Enda, 2026-12-15). Only the texts this save actually changes are
+    // checked, against the English master's own wording, so an older clone with a stale
+    // spelling can still be edited elsewhere. A term that comes back changed, translated or
+    // given an ending refuses the WHOLE save, naming the term and where it is wrong.
+    // A dictionary that cannot be reached is reported to the caller but never blocks a save —
+    // the lock can only enforce what it can actually see.
+    let protectedViolations: any[] = [];
+    try {
+      const master = existing.clone_of
+        ? await base44.asServiceRole.entities.Walk.get(String(existing.clone_of)).catch(() => null)
+        : null;
+      if (master) {
+        const words = await fetchPronunciationWords().catch(() => null);
+        if (words && words.length > 0) {
+          const unlocked = await loadUnlockedTerms(base44, String(id));
+          protectedViolations = violationsForPairs(pairsFromTourPatch(master, allowed, existing), words, unlocked);
+          if (protectedViolations.length > 0) {
+            return Response.json({
+              error: describeViolations(protectedViolations),
+              violations: protectedViolations,
+            }, { status: 400 });
+          }
+        }
+      }
+    } catch (guardError) {
+      console.error('Protected-term check could not run (save continues):', guardError);
     }
 
     const saved = await base44.asServiceRole.entities.Walk.update(String(id), allowed);

@@ -7,6 +7,15 @@ import { protectPhrases } from '../../shared/protectedPhrases.ts';
 import { protectDictionaryWords, findLeftoverMarkers } from '../../shared/pronunciationProtect.ts';
 import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
 import { splitTitleCode, codePrefixFor, titleWithCode, repairTitleCodes } from '../../shared/titleCodes.ts';
+// The protected-term lock (Enda, 2026-12-15) — the same mechanical comparison the save paths
+// use, applied to what the polish itself is about to write.
+import { violationsForText, loadUnlockedTerms, findUnprotectedNames } from '../../shared/protectedTermGuard.ts';
+// Every narration language, so "every language has its own Language notes" can be made true
+// for the ones that have no row yet.
+import { SUPPORTED_TOUR_LANGUAGES } from '../../shared/publishedTours.ts';
+// The Anthropic call itself, shared with the rule-learning pass (2026-12-15).
+import { callClaudeJson } from '../../shared/anthropic.ts';
+import { learnLanguageRules } from '../../shared/languageRuleLearning.ts';
 import {
   DEFAULT_GENERAL_INSTRUCTION,
   DEFAULT_LANGUAGE_RULES,
@@ -45,17 +54,16 @@ import {
 // built-in AI: that would silently start spending Base44 credits again, which is exactly
 // what this replaced. No key means no call.
 
-const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
-const ANTHROPIC_VERSION = '2023-06-01';
 // The model a polish uses is chosen per language in Polish Settings (2026-12-14) and read
 // from PolishInstruction; a language with no choice of its own uses the default below. The
 // ids are Anthropic's own (this call goes straight to api.anthropic.com, not through
 // Base44). 'claude-sonnet-4-5-20250929' was retired by Anthropic on 2026-11-30 and now
 // answers 404, so it must never come back here.
 const DEFAULT_POLISH_MODEL = POLISH_MODEL;
-const MAX_OUTPUT_TOKENS = 16000;
-const JSON_ONLY_SYSTEM =
-  'You reply with a single valid JSON object and nothing else: no prose, no markdown, no code fences.';
+// How a pause is written when a tour's narration is downloaded for ElevenLabs
+// (2026-12-15). Breaks stay stored as <break .../> tags in the narration itself; only the
+// download writes them in this format, so changing it never touches a tour's text.
+const DEFAULT_BREAK_FORMAT = '<break time="1s"/>';
 
 const TOUR_FIELDS = [
   'name',
@@ -249,9 +257,19 @@ async function loadInstruction(base44: any, language: string) {
 
   const general = generalRow?.text || DEFAULT_GENERAL_INSTRUCTION;
   const rules = rulesRow?.text || DEFAULT_LANGUAGE_RULES[language] || DEFAULT_FALLBACK_RULES;
-  const notes = notesRow?.text || '';
+  // Learned rules (2026-12-15) are appended to the language's notes, so they are sent with
+  // EVERY polish of that language exactly like the admin's own notes. A rule that is not
+  // 'active' (superseded by a merge, or waiting for an admin decision) is never sent.
+  const ruleRows = await base44.asServiceRole.entities.LanguageRule.filter({ language, status: 'active' });
+  const learnedRules = (Array.isArray(ruleRows) ? ruleRows : (ruleRows?.items || []))
+    .map((r: any) => String(r.rule || '').trim())
+    .filter(Boolean);
+  const notes = [String(notesRow?.text || '').trim(), learnedRules.map((r) => `- ${r}`).join('\n')]
+    .filter(Boolean)
+    .join('\n');
 
   return {
+    learnedRules,
     prompt: buildInstruction({ general, languageRules: rules, languageNotes: notes, language }),
     version: `g${generalRow?.version || 0}.r${rulesRow?.version || 0}.n${notesRow?.version || 0}.m${modelRow?.version || 0}`,
     // Which Claude model polishes this language (2026-12-14). No row of its own, or an
@@ -266,6 +284,7 @@ async function loadInstruction(base44: any, language: string) {
       credits_per_call: Number(settingsRow?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call),
       retry_limit: Number(settingsRow?.retry_limit ?? DEFAULT_SETTINGS.retry_limit),
       polish_enabled: settingsRow?.polish_enabled === true,
+      break_format: String(settingsRow?.break_format || '').trim() || DEFAULT_BREAK_FORMAT,
     },
   };
 }
@@ -321,49 +340,15 @@ TEXTS:
 ${JSON.stringify(payload, null, 1)}`;
 }
 
-// One call to Anthropic on the workspace's own key. The JSON shape is asked for in the
-// prompt and in the system line, because Anthropic's API has no response-schema parameter;
-// anything that comes back unparseable throws, which is what makes the existing batch
-// splitting and retries in polishBatch do their job.
+// One call to Anthropic on the workspace's own key (shared/anthropic.ts), viewed the way the
+// polish needs it: it always expects { items, terms }. Anything unparseable throws, which is
+// what makes the batch splitting and retries in polishBatch do their job.
 async function callClaude(prompt: string, apiKey: string, model: string) {
-  const res = await fetch(ANTHROPIC_URL, {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': ANTHROPIC_VERSION,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: model || DEFAULT_POLISH_MODEL,
-      max_tokens: MAX_OUTPUT_TOKENS,
-      system: JSON_ONLY_SYSTEM,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`Anthropic refused the call (${res.status}): ${String(detail).slice(0, 300)}`);
-  }
-
-  const data = await res.json();
-  const text = (Array.isArray(data?.content) ? data.content : [])
-    .filter((part: any) => part?.type === 'text')
-    .map((part: any) => String(part.text || ''))
-    .join('');
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('Claude returned no JSON');
-  const parsed = JSON.parse(text.slice(start, end + 1));
-  const items = Array.isArray(parsed?.items) ? parsed.items : [];
-  const terms = Array.isArray(parsed?.terms) ? parsed.terms : [];
-  // Anthropic reports what the call cost it, in tokens. Passed back so the run can tell an
-  // admin the real usage instead of leaving them to guess.
-  const reported = data?.usage || {};
+  const { parsed, usage } = await callClaudeJson(prompt, apiKey, model || DEFAULT_POLISH_MODEL);
   return {
-    items,
-    terms,
-    usage: { input: Number(reported.input_tokens || 0), output: Number(reported.output_tokens || 0) },
+    items: Array.isArray(parsed?.items) ? parsed.items : [],
+    terms: Array.isArray(parsed?.terms) ? parsed.terms : [],
+    usage,
   };
 }
 
@@ -606,6 +591,7 @@ export default async function(req) {
             rules: DEFAULT_LANGUAGE_RULES[String(body?.language || 'German')] || DEFAULT_FALLBACK_RULES,
             settings: DEFAULT_SETTINGS,
             model: DEFAULT_POLISH_MODEL,
+            break_format: DEFAULT_BREAK_FORMAT,
           },
         });
       }
@@ -642,6 +628,9 @@ export default async function(req) {
         row.credits_per_call = Number(body?.credits_per_call ?? DEFAULT_SETTINGS.credits_per_call);
         row.retry_limit = Number(body?.retry_limit ?? DEFAULT_SETTINGS.retry_limit);
         row.polish_enabled = body?.polish_enabled === true;
+        // Only written when the caller actually sends it, so the master switch's own save
+        // (which carries the limits but not this) can never clear a custom format.
+        if ('break_format' in (body || {})) row.break_format = String(body.break_format || '').trim();
       } else if (scope === 'model') {
         row.model = normalizePolishModel(body?.model);
       } else {
@@ -657,9 +646,85 @@ export default async function(req) {
       return Response.json({ ok: true, enabled: await polishSwitchedOn(base44) });
     }
 
+    // --- learned language rules (2026-12-15) --------------------------------------
+    // "Every language has its own Language notes, including the ones that have none yet":
+    // this creates an empty current notes row for every narration language missing one, so
+    // the box always exists and a rule always has somewhere to land.
+    if (action === 'notes_ensure') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const all = await base44.asServiceRole.entities.PolishInstruction.filter({ scope: 'notes' });
+      const rows = Array.isArray(all) ? all : (all?.items || []);
+      const have = new Set(rows.filter((r: any) => r.is_current !== false).map((r: any) => String(r.language || '')));
+      const missing = SUPPORTED_TOUR_LANGUAGES.filter((l) => l !== 'English' && !have.has(l));
+      for (const language of missing) {
+        await base44.asServiceRole.entities.PolishInstruction.create({
+          scope: 'notes',
+          language,
+          text: '',
+          version: 1,
+          is_current: true,
+          is_default: true,
+          updated_by_email: 'system',
+        });
+      }
+      return Response.json({ ok: true, created: missing.length, languages: missing });
+    }
+
+    if (action === 'rules_list') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const language = String(body?.language || '');
+      const rows = await base44.asServiceRole.entities.LanguageRule.filter(language ? { language } : {});
+      const list = (Array.isArray(rows) ? rows : (rows?.items || []))
+        .sort((a: any, b: any) => String(b.learned_at || b.created_date || '').localeCompare(String(a.learned_at || a.created_date || '')));
+      return Response.json({ ok: true, rules: list });
+    }
+
+    // Only admins may edit or delete a learned rule (Enda, 2026-12-15) — the narrator never
+    // sees this list at all; it is the admin's own record of what the app has learned.
+    if (action === 'rule_save') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const id = String(body?.id || '');
+      if (!id) return Response.json({ error: 'id is required' }, { status: 400 });
+      const patch: any = {};
+      if ('rule' in (body || {})) patch.rule = String(body.rule || '').trim();
+      if ('status' in (body || {})) {
+        const status = String(body.status || '');
+        if (!['active', 'needs_decision', 'superseded'].includes(status)) {
+          return Response.json({ error: 'Unknown status.' }, { status: 400 });
+        }
+        patch.status = status;
+      }
+      if (patch.rule === '') return Response.json({ error: 'A rule cannot be empty.' }, { status: 400 });
+      const saved = await base44.asServiceRole.entities.LanguageRule.update(id, patch);
+      return Response.json({ ok: true, rule: saved });
+    }
+
+    if (action === 'rule_delete') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const id = String(body?.id || '');
+      if (!id) return Response.json({ error: 'id is required' }, { status: 400 });
+      await base44.asServiceRole.entities.LanguageRule.delete(id);
+      return Response.json({ ok: true });
+    }
+
     // --- everything else needs the tour --------------------------------------------
     const walkId = String(body?.walkId || '');
     if (!walkId) return Response.json({ error: 'walkId is required' }, { status: 400 });
+
+    // The master-release safety net (2026-12-15): before an English master is released to
+    // narrators, list every non-English word and name in it that LinguaGloss does not know,
+    // so an admin can add it themselves. It never blocks the release and never adds anything.
+    if (action === 'check_master_terms') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const walk = await base44.asServiceRole.entities.Walk.get(walkId);
+      if (!walk) return Response.json({ error: 'Tour not found.' }, { status: 404 });
+      if (walk.clone_of) return Response.json({ ok: true, missing: [], notMaster: true });
+      const words = await fetchPronunciationWords().catch(() => null);
+      if (words === null) {
+        return Response.json({ ok: false, unavailable: true, missing: [] });
+      }
+      return Response.json({ ok: true, missing: findUnprotectedNames(walk, words) });
+    }
 
     const target = await loadTranslationTarget(base44, actor, walkId);
     if (!target.ok) return Response.json({ error: target.error }, { status: target.status });
@@ -680,7 +745,70 @@ export default async function(req) {
         settings: instruction.settings,
         model: instruction.model,
         instructionVersion: instruction.version,
+        learnedRules: instruction.learnedRules || [],
       });
+    }
+
+    // Every protected term this tour's English contains, and the ones an admin has waived
+    // for it — what the editor shows as locked words.
+    if (action === 'protected_terms') {
+      const words = await fetchPronunciationWords().catch(() => null);
+      const unlocked = Array.from(await loadUnlockedTerms(base44, clone.id));
+      if (words === null) return Response.json({ ok: false, unavailable: true, terms: [], unlocked });
+      const texts: string[] = [];
+      for (const f of TOUR_FIELDS) if (master?.[f]) texts.push(String(master[f]));
+      for (const wp of (Array.isArray(master?.waypoints) ? master.waypoints : [])) {
+        for (const f of ['name', 'segment_title', 'description', 'narration_script']) if (wp?.[f]) texts.push(String(wp[f]));
+        for (const c of (Array.isArray(wp?.image_captions) ? wp.image_captions : [])) if (c) texts.push(String(c));
+      }
+      const terms = new Set<string>();
+      for (const t of texts) for (const found of protectDictionaryWords(t, words).found) terms.add(found);
+      return Response.json({ ok: true, terms: Array.from(terms).sort((a, b) => a.localeCompare(b)), unlocked });
+    }
+
+    // Only an admin may unlock a protected term in a clone (Enda, 2026-12-15), and every
+    // unlock is written to ProtectedTermUnlock — the log is the record itself.
+    if (action === 'unlock_term') {
+      if (actor.kind !== 'admin') return Response.json({ error: 'Admins only.' }, { status: 403 });
+      const term = String(body?.term || '').trim();
+      if (!term) return Response.json({ error: 'term is required' }, { status: 400 });
+      const existingRows = await base44.asServiceRole.entities.ProtectedTermUnlock.filter({ walk_id: clone.id });
+      const list = Array.isArray(existingRows) ? existingRows : (existingRows?.items || []);
+      if (!list.some((r: any) => String(r.term || '').trim().toLowerCase() === term.toLowerCase())) {
+        await base44.asServiceRole.entities.ProtectedTermUnlock.create({
+          walk_id: clone.id,
+          language,
+          term,
+          unlocked_by_email: String(actor.email || '').toLowerCase(),
+          unlocked_at: new Date().toISOString(),
+          description: String(body?.reason || ''),
+        });
+      }
+      return Response.json({ ok: true, unlocked: Array.from(await loadUnlockedTerms(base44, clone.id)) });
+    }
+
+    // --- learn from the narrator's own corrections (2026-12-15) --------------------
+    // Runs when the narrator presses "Mark reviewed & send". Every text the polish wrote is
+    // compared with what the narrator finally left in place; the differences are sent to
+    // Claude ONCE for the whole tour, which sorts each into a reusable rule for this
+    // language or a one-off edit to ignore. Codes and protected terms are masked on both
+    // sides first, so they can never be mistaken for a correction. The pass itself lives in
+    // shared/languageRuleLearning.ts, because this file is already long.
+    if (action === 'learn_rules') {
+      const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
+      if (!anthropicKey) {
+        throw new UserFacingError('No Anthropic API key is saved, so the corrections cannot be studied. Add ANTHROPIC_API_KEY in Application Secrets.');
+      }
+      const result = await learnLanguageRules({
+        base44,
+        row,
+        clone,
+        master,
+        instruction,
+        actorEmail: String(actor.email || ''),
+        apiKey: anthropicKey,
+      });
+      return Response.json({ ok: true, ...result });
     }
 
     // --- unlock (admin) ------------------------------------------------------------
@@ -934,6 +1062,22 @@ export default async function(req) {
         protectedWords,
         retryLimit: Number(row.retry_limit || DEFAULT_SETTINGS.retry_limit),
       });
+
+      // The protected-term lock applies to the polish itself (2026-12-15): a text that comes
+      // back without a LinguaGloss term is not written at all — it keeps its raw translation
+      // and is reported as not polished, exactly like any other failed text.
+      const unlockedTerms = await loadUnlockedTerms(base44, clone.id);
+      const protectedFailures: any[] = [];
+      outcome.done = outcome.done.filter((d: any) => {
+        const missing = violationsForText(d.item.source, d.text, protectedWords, unlockedTerms);
+        if (missing.length === 0) return true;
+        protectedFailures.push({
+          item: d.item,
+          reason: `the protected term “${missing[0].term}” is missing or changed`,
+        });
+        return false;
+      });
+      outcome.failed = [...outcome.failed, ...protectedFailures];
 
       // Write the results against a FRESH read of the clone, so a narrator editing while a
       // batch is running can never have their correction overwritten.

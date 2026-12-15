@@ -4,6 +4,7 @@ import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, Loader2 } from 'luc
 import PolishTextField from './PolishTextField';
 import PolishRunDialog from './PolishRunDialog';
 import TourTextTools from './TourTextTools';
+import ProtectedTermsBar from './ProtectedTermsBar';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
 import { polishModelLabel } from '@/lib/polishModels';
@@ -71,6 +72,10 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
 
   return (
     <div className="space-y-4">
+      {/* Which words of the English are locked (Enda, 2026-12-15) — the same list the save,
+          the Word import and the polish check against. */}
+      <ProtectedTermsBar walk={walk} isAdmin={isAdmin} />
+
       <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

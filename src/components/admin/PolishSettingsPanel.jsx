@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Save, RotateCcw, History } from 'lucide-react';
 import { LANGUAGES } from '@/lib/languages';
 import { polishCall } from '@/lib/polishApi';
+import LearnedRulesPanel from '@/components/admin/LearnedRulesPanel';
 import { POLISH_MODELS, DEFAULT_POLISH_MODEL, polishModelLabel } from '@/lib/polishModels';
 import { toast } from '@/components/ui/use-toast';
 
@@ -22,12 +23,13 @@ const SECTIONS = [
   { id: 'general', label: 'General instruction' },
   { id: 'rules', label: 'Language rules' },
   { id: 'notes', label: 'Language notes' },
+  { id: 'learned', label: 'Learned rules' },
   { id: 'model', label: 'Model' },
   { id: 'limits', label: 'Credit limits' },
 ];
 
 // The sections that belong to ONE narration language.
-const LANGUAGE_SCOPED = ['rules', 'notes', 'model'];
+const LANGUAGE_SCOPED = ['rules', 'notes', 'learned', 'model'];
 
 export default function PolishSettingsPanel() {
   const [section, setSection] = useState('general');
@@ -36,7 +38,7 @@ export default function PolishSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [data, setData] = useState(null);
   const [text, setText] = useState('');
-  const [limits, setLimits] = useState({ polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2 });
+  const [limits, setLimits] = useState({ polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2, break_format: '<break time="1s"/>' });
   const [model, setModel] = useState(DEFAULT_POLISH_MODEL);
   const [history, setHistory] = useState([]);
 
@@ -45,13 +47,24 @@ export default function PolishSettingsPanel() {
     try {
       const res = await polishCall('settings_get', { language: lang });
       setData(res);
-      setLimits(res.settings || { polish_enabled: false, max_credits: 100, credits_per_call: 1, retry_limit: 2 });
+      setLimits({
+        polish_enabled: false,
+        max_credits: 100,
+        credits_per_call: 1,
+        retry_limit: 2,
+        break_format: res.defaults?.break_format || '<break time="1s"/>',
+        ...(res.settings || {}),
+      });
       if (section === 'general') setText(res.general || res.defaults.general);
       else if (section === 'rules') setText(res.rules || res.defaults.rules);
       else if (section === 'notes') setText(res.notes || '');
       else if (section === 'model') setModel(res.model || DEFAULT_POLISH_MODEL);
-      const hist = await polishCall('settings_history', { scope: section === 'limits' ? 'settings' : section, language: LANGUAGE_SCOPED.includes(section) ? lang : '' });
-      setHistory(hist.rows || []);
+      if (['general', 'rules', 'notes', 'model'].includes(section)) {
+        const hist = await polishCall('settings_history', { scope: section, language: LANGUAGE_SCOPED.includes(section) ? lang : '' });
+        setHistory(hist.rows || []);
+      } else {
+        setHistory([]);
+      }
     } catch (err) {
       toast({ variant: 'destructive', title: 'Could not load the polish settings', description: err.message });
     } finally {
@@ -60,6 +73,13 @@ export default function PolishSettingsPanel() {
   };
 
   useEffect(() => { load(language); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [section, language]);
+
+  // "Every language must have its own Language notes, including the ones that have none
+  // yet" (Enda, 2026-12-15): an empty notes row is created for every narration language the
+  // first time an admin opens these settings, so a learned rule always has somewhere to go.
+  useEffect(() => {
+    polishCall('notes_ensure').catch(() => {});
+  }, []);
 
   // The master switch (2026-12-13). Saved through the same settings row as the limits, so
   // it keeps its own version history, and enforced on the server before any Claude call.
@@ -253,10 +273,26 @@ export default function PolishSettingsPanel() {
               still fails keeps its raw translation and is listed as “not polished”.
             </p>
           </div>
+          <div>
+            <Label className="text-slate-300 mb-1.5 block text-sm">Narration break format</Label>
+            <Input
+              value={limits.break_format || ''}
+              onChange={(e) => setLimits({ ...limits, break_format: e.target.value })}
+              className="bg-slate-700 border-slate-600 text-white font-mono text-sm"
+              placeholder={'<break time="1s"/>'}
+            />
+            <p className="text-xs text-slate-500 mt-1">
+              Used only by “Download narration” on an approved translated WalkAbout or DriveAbout. Breaks stay
+              stored in the tour as they are; the download writes each pause in this format. If ElevenLabs changes
+              its syntax, change this one value — no tour text is touched. Empty means {'<break time="1s"/>'}.
+            </p>
+          </div>
           <Button onClick={() => save()} disabled={saving} className="bg-purple-600 hover:bg-purple-700 gap-2">
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save limits
           </Button>
         </div>
+      ) : section === 'learned' ? (
+        <LearnedRulesPanel language={language} />
       ) : (
         <div className="space-y-3">
           <Textarea

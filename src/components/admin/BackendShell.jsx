@@ -20,6 +20,7 @@ import UpdateAudioTool from './UpdateAudioTool';
 import PublishedVersionsPanel from './PublishedVersionsPanel';
 import LoginLogPanel from './LoginLogPanel';
 import PublishVersionDialog from './PublishVersionDialog';
+import NarrationDownloadButton from './NarrationDownloadButton';
 import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCategories';
 import { toast } from '@/components/ui/use-toast';
 import { translateWalkField } from '@/lib/fieldTranslation';
@@ -639,7 +640,27 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       toast({ variant: 'destructive', title: 'Could not mark it reviewed', description: err?.message || 'Please try again.' });
       return;
     }
+    // The language notes learn from exactly this moment (Enda, 2026-12-15): every place the
+    // narrator changed the polish's wording is compared with what was written, and Claude
+    // turns the reusable differences into rules for that language. One call per tour. A
+    // learning failure never blocks the hand-off — the narrator's work is already saved.
+    let learned = null;
+    try {
+      learned = await polishCall('learn_rules', { walkId });
+    } catch {
+      learned = null;
+    }
     await handleToggleFinished(walkId, true);
+    if (learned && (learned.learned > 0 || learned.pending > 0)) {
+      const n = learned.learned || 0;
+      const p = learned.pending || 0;
+      toast({
+        title: `${n} rule${n === 1 ? '' : 's'} learned for ${learned.language}`,
+        description: p > 0
+          ? `${p} sent for your decision in Polish Settings → Learned rules.`
+          : 'They are now sent with every polish of that language.',
+      });
+    }
   };
 
   // Shared by every "about to publish" action below. Per Enda: a tour — a
@@ -837,6 +858,28 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // publish) — that gate only matters for going live, not for handing a tour to a
   // narrator to start translating.
   const handleToggleAdminCompleted = async (walkId, nextCompleted) => {
+    // The master-release safety net (Enda, 2026-12-15): before an English master is offered
+    // to narrators, list every non-English word or name in it that LinguaGloss does not
+    // know, so an admin can add it themselves. It never blocks the release and never adds
+    // anything — it only says what to check.
+    if (nextCompleted) {
+      try {
+        const check = await polishCall('check_master_terms', { walkId });
+        if (check?.unavailable) {
+          toast({
+            title: 'Could not check the protected words',
+            description: 'The pronunciation dictionary could not be read, so this release was not checked. You can still go ahead.',
+          });
+        } else if (check?.missing?.length) {
+          toast({
+            title: `${check.missing.length} word${check.missing.length === 1 ? '' : 's'} may be missing from the pronunciation dictionary`,
+            description: `Check these before narrators translate: ${check.missing.slice(0, 8).join(', ')}${check.missing.length > 8 ? ` and ${check.missing.length - 8} more` : ''}. Add the real names in LinguaGloss — this did not block the release.`,
+          });
+        }
+      } catch {
+        // The check is a courtesy; it must never stand between an admin and their release.
+      }
+    }
     try {
       await callWalkFn('saveWalkForBackend', { id: walkId, patch: { admin_completed: nextCompleted } });
       setWalks((prev) => prev.map(w => w.id === walkId ? { ...w, admin_completed: nextCompleted } : w));
@@ -1090,6 +1133,15 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
                   {(isAdmin || isSuperAdmin) && !editingWalk.clone_of && !isRtlLanguage(editingWalk.target_language) && (
                     <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
                   )}
+                  {/* One-click narration download for ElevenLabs (Enda, 2026-12-15):
+                      admins only, and only on an APPROVED translated WalkAbout or
+                      DriveAbout — a Walk/Hike has no narration to hand over. */}
+                  {(isAdmin || isSuperAdmin)
+                    && editingWalk.clone_of
+                    && ['WBT', 'DDV'].includes(editingWalk.tour_category)
+                    && editingWalk.approved === true && (
+                      <NarrationDownloadButton walk={editingWalk} />
+                    )}
                   {!editingWalk.clone_of && allWaypointsDone && (
                     <Button
                       size="sm"

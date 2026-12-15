@@ -117,6 +117,10 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
   protectedText: string;
   restore: (s: string) => string;
   found: string[];
+  // How many times each term occurred (2026-12-15). Added for the protected-term lock:
+  // a translated text must contain every term the English contains, so the two counts are
+  // compared term by term. Purely additive — every existing caller ignores it.
+  counts: Record<string, number>;
 } {
   const candidates = Array.from(new Set((dictionaryWords || [])
     .map((w) => stripOptionalMarks(String(w || '').trim()))
@@ -130,11 +134,12 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
     .sort((a, b) => b.length - a.length);
 
   if (!text || candidates.length === 0) {
-    return { protectedText: text, restore: (s: string) => s, found: [] };
+    return { protectedText: text, restore: (s: string) => s, found: [], counts: {} };
   }
 
   const markers: { marker: string; value: string }[] = [];
   const found: string[] = [];
+  const counts: Record<string, number> = {};
   let protectedText = normalizeForMatching(text);
 
   for (const word of candidates) {
@@ -150,6 +155,8 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
       const marker = `xxpronword${markers.length}xx`;
       markers.push({ marker, value: match });
       if (!found.includes(match)) found.push(match);
+      const key = match.toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
       return marker;
     });
   }
@@ -157,7 +164,7 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
   if (markers.length === 0) {
     // Nothing matched: hand back the original text untouched, so a translation with no
     // dictionary words in it behaves exactly as it did before this protection existed.
-    return { protectedText: text, restore: (s: string) => s, found: [] };
+    return { protectedText: text, restore: (s: string) => s, found: [], counts: {} };
   }
 
   // Deliberately tolerant: a translation engine occasionally splits an unfamiliar token
@@ -167,7 +174,7 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
     const loose = new RegExp(marker.split('').map(escapeRegex).join('\\s*'), 'gi');
     return acc.replace(loose, () => value);
   }, s);
-  return { protectedText, restore, found };
+  return { protectedText, restore, found, counts };
 }
 
 // A marker that is STILL in the text after the swap-back above means the engine changed it
