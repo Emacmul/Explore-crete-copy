@@ -121,7 +121,7 @@ export default function LearnedRulesPanel({ language }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-7 text-xs border-slate-600 text-slate-200 hover:bg-slate-700 gap-1"
+                  className="h-7 text-xs bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700 gap-1"
                   disabled={busy === rule.id}
                   onClick={() => save(rule, { status: 'superseded' })}
                 >
@@ -166,7 +166,7 @@ export default function LearnedRulesPanel({ language }) {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-7 w-7 border-slate-600 text-slate-300 hover:bg-slate-700"
+                        className="h-7 w-7 bg-slate-800 border-slate-600 text-slate-200 hover:bg-slate-700"
                         onClick={() => setEditing((prev) => { const next = { ...prev }; delete next[rule.id]; return next; })}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -177,7 +177,7 @@ export default function LearnedRulesPanel({ language }) {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 text-xs border-slate-600 text-slate-200 hover:bg-slate-700"
+                        className="h-7 text-xs bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700"
                         onClick={() => setEditing((prev) => ({ ...prev, [rule.id]: rule.rule }))}
                       >
                         Edit
@@ -185,7 +185,7 @@ export default function LearnedRulesPanel({ language }) {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-7 w-7 border-slate-600 text-red-300 hover:bg-red-900/40"
+                        className="h-7 w-7 bg-slate-800 border-slate-600 text-red-300 hover:bg-red-900/40"
                         disabled={busy === rule.id}
                         onClick={() => remove(rule)}
                         title="Delete this rule"

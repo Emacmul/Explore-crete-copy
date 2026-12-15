@@ -1632,7 +1632,7 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
             <Pause className="w-4 h-4" /> Pause
           </Button>
         )}
-        <Button onClick={handleResetClick} size="sm" variant="outline" className="border-slate-500 text-slate-300 gap-2">
+        <Button onClick={handleResetClick} size="sm" variant="outline" className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 gap-2">
           <Square className="w-4 h-4" /> Reset
         </Button>
         {/* Per Enda's follow-up 128 report — see handleBackOneWaypoint above for the
@@ -1648,7 +1648,7 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
             title={canStepBackWaypoint
               ? `Go back to ${waypoints[selectedWpIndex - 1]?.name || waypoints[selectedWpIndex - 1]?.segment_id || 'the previous waypoint'} and play on from there — for re-checking just the leg leading up to where you are now.`
               : "Already at this location's own start — nothing earlier to go back to."}
-            className="border-slate-500 text-slate-300 gap-2"
+            className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 gap-2"
           >
             <SkipBack className="w-4 h-4" /> Back 1 Waypoint
           </Button>

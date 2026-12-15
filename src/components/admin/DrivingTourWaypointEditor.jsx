@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { getRoleColour, getRoleLabel, buildSegmentId, uniqueWaypointSegmentId, generateWaypointUid, waypointDepositoryKey } from '@/lib/routeExport';
-import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage, removeWaypointImage, setWaypointCaption } from '@/lib/waypointImages';
+import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage, removeWaypointImage, setWaypointCaption, moveWaypointImage } from '@/lib/waypointImages';
 import WaypointPhotoGrid from './WaypointPhotoGrid';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import WaypointEnglishReference from './WaypointEnglishReference';
@@ -615,6 +615,11 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
 
   const removeImage = (index, imgIndex) => {
     updateWaypoint(index, removeWaypointImage(waypoints[index], imgIndex));
+  };
+
+  // Reorder a stop's photos (Enda, 2026-12-15) — the photo and its caption move together.
+  const moveImage = (index, from, to) => {
+    updateWaypoint(index, moveWaypointImage(waypoints[index], from, to));
   };
 
   const onDragEnd = (result) => {

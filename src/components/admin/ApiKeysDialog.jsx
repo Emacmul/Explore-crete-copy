@@ -125,7 +125,7 @@ export default function ApiKeysDialog({ open, onOpenChange, required = false, on
                     Saving is disabled until this loads correctly — retrying first makes
                     sure a real saved key can't get overwritten by a blank field.
                   </p>
-                  <Button type="button" size="sm" variant="outline" className="border-red-700/50 text-red-200" onClick={() => reload()}>
+                  <Button type="button" size="sm" variant="outline" className="bg-slate-800 border-red-700/50 text-red-200 hover:bg-red-900/40" onClick={() => reload()}>
                     Retry loading
                   </Button>
                 </div>

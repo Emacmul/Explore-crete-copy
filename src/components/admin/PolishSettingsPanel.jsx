@@ -182,7 +182,7 @@ export default function PolishSettingsPanel() {
             size="sm"
             variant={section === s.id ? 'default' : 'outline'}
             onClick={() => setSection(s.id)}
-            className={section === s.id ? 'bg-purple-600 hover:bg-purple-700' : 'border-slate-600 text-slate-200 hover:bg-slate-700'}
+            className={section === s.id ? 'bg-purple-600 hover:bg-purple-700 text-white' : 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700'}
           >
             {s.label}
           </Button>

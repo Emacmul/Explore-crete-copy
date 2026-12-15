@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Loader2, ImagePlus } from 'lucide-react';
+import { X, Loader2, ImagePlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   MAX_WAYPOINT_IMAGES,
   getWaypointImages,
@@ -7,21 +7,28 @@ import {
 } from '@/lib/waypointImages';
 
 // Shared photo grid for every waypoint editor: a thumbnail with a short caption input
-// under each photo, plus the add/remove controls. Captions are short, optional text
-// shown to customers under the photo (WalkDetail list + lightbox) and to narrators as
+// under each photo, plus the add/remove/reorder controls. Captions are short, optional
+// text shown to customers under the photo (WalkDetail list + lightbox) and to narrators as
 // read-only context. The caller owns state; this component reports intents back via
-// onAdd / onRemove / onCaptionChange so it works identically inside the new-waypoint
-// form (local state) and the expanded-waypoint editor (lifted onChange).
+// onAdd / onRemove / onCaptionChange / onMove so it works identically inside the
+// new-waypoint form (local state) and the expanded-waypoint editor (lifted onChange).
 //
 // Per Enda (2026-12-12): clicking a thumbnail opens the photo full-size. The editing
 // thumbnail is only 80px wide, far too small to tell one photo from another, which is
 // how a wrong image got left in a master tour — the Admin needs to check the actual
 // picture before trusting it. Clicking never removes anything; the small × still does.
-export default function WaypointPhotoGrid({ waypoint, onAdd, onRemove, onCaptionChange, uploading }) {
+//
+// Per Enda (2026-12-15): the photos must be reorderable WITHOUT deleting and re-uploading
+// them. Each thumbnail carries two small arrows that move it one place left or right; the
+// caller applies the swap to both the photo list and its captions, so a caption always
+// travels with its own photo. The first photo is the one customers see first, so the
+// arrows are the whole ordering control — no drag handles, which misbehave on phones.
+export default function WaypointPhotoGrid({ waypoint, onAdd, onRemove, onCaptionChange, onMove, uploading }) {
   const images = getWaypointImages(waypoint);
   const captions = getWaypointCaptions(waypoint);
   const [preview, setPreview] = useState(null);
   const previewUrl = preview !== null ? images[preview] : null;
+  const canReorder = typeof onMove === 'function' && images.length > 1;
   return (
     <div className="flex flex-wrap gap-2 items-start">
       {images.map((url, i) => (
@@ -43,6 +50,29 @@ export default function WaypointPhotoGrid({ waypoint, onAdd, onRemove, onCaption
             >
               <X className="w-3 h-3" />
             </button>
+            {canReorder && (
+              <div className="absolute bottom-0.5 left-0.5 right-0.5 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => onMove(i, i - 1)}
+                  disabled={i === 0}
+                  title="Move this photo earlier"
+                  className="bg-black/60 rounded-full p-0.5 text-white hover:bg-black/80 disabled:opacity-25 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <span className="text-[10px] text-white/80 bg-black/50 rounded px-1">{i + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => onMove(i, i + 1)}
+                  disabled={i === images.length - 1}
+                  title="Move this photo later"
+                  className="bg-black/60 rounded-full p-0.5 text-white hover:bg-black/80 disabled:opacity-25 disabled:cursor-not-allowed"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
           <input
             type="text"

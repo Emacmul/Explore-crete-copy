@@ -66,6 +66,33 @@ const ENGLISH_FUNCTION_WORDS = new Set([
   'must', 'do', 'does', 'did', 'done', 'have', 'has', 'had', 'also', 'just', 'still',
   'even', 'both', 'each', 'few', 'many', 'much',
 ]);
+// Entries that exist in the pronunciation dictionary for the AUDIO only, and must never be
+// protected from translation on their own (Enda, 2026-12-15).
+//
+// The dictionary does two jobs at once: it tells ElevenLabs how to SAY a word, and it tells
+// translation which words to leave alone. An entry added for the first job therefore silently
+// became a protected word for the second — which is exactly what happened here:
+//   'stay', 'safe', 'offline'  — added 2026-09-11 so the "Stay Safe Offline" button is
+//                                pronounced properly. On their own they are ordinary English
+//                                words ("stay on the tarmac road", "a safe place"), so every
+//                                one of them was left untranslated and the polish refused the
+//                                text ("the protected term 'stay' is missing or changed").
+//   'crete', 'magical'         — added 2026-09-04 for the brand name. A bare "Crete" ("welcome
+//                                to Crete", "much of Crete is remote") must translate normally.
+//   'resume'                   — added 2026-11-11 for the old no-GPS message's "if your
+//                                narration doesn't resume". It is a verb, not a name, and it was
+//                                left sitting in the Dutch text ("niet resume") for exactly the
+//                                same reason. It has no place on a protected list at all.
+// The names they belong to are protected instead, as whole phrases, just below.
+const TRANSLATION_IGNORED_WORDS = new Set(['resume', 'stay', 'safe', 'offline', 'crete', 'magical']);
+
+// Phrases that ARE names and must survive translation exactly as written, whatever the
+// dictionary happens to contain (Enda, 2026-12-15). Added to the candidates directly so the
+// protection does not depend on how LinguaGloss was filled in: "Stay Safe Offline" is the
+// name of the offline feature and stays English in every language; "Explore Crete" and
+// "Magical Crete" are the two brand names, and a bare "Crete" is deliberately NOT protected.
+const ALWAYS_PROTECTED_PHRASES = ['Stay Safe Offline', 'Explore Crete', 'Magical Crete'];
+
 const HEBREW_RE = /[\u0590-\u05FF]/;
 const ARABIC_RE = /[\u0600-\u06FF]/;
 // Hebrew prefixes that attach to the next word: bet, he, vav, kaf, lamed, mem, shin.
@@ -122,13 +149,19 @@ export function protectDictionaryWords(text: string, dictionaryWords: string[]):
   // compared term by term. Purely additive — every existing caller ignores it.
   counts: Record<string, number>;
 } {
-  const candidates = Array.from(new Set((dictionaryWords || [])
+  const candidates = Array.from(new Set([
+    ...(dictionaryWords || []),
+    ...ALWAYS_PROTECTED_PHRASES,
+  ]
     .map((w) => stripOptionalMarks(String(w || '').trim()))
     .filter(Boolean)))
     .filter((w) => (LATIN_ONLY_RE.test(w) ? w.length >= 3 : w.length >= 2))
     // See ENGLISH_FUNCTION_WORDS above — a dictionary entry that is an ordinary English
     // word would leave that word untranslated inside every target language.
     .filter((w) => !ENGLISH_FUNCTION_WORDS.has(w.toLowerCase()))
+    // See TRANSLATION_IGNORED_WORDS above — audio-only entries. The phrases they belong to
+    // are protected as phrases instead, so nothing is lost.
+    .filter((w) => !TRANSLATION_IGNORED_WORDS.has(w.toLowerCase()))
     // Longest first: a multi-word entry consumes its words before any single-word entry
     // inside it gets a chance to split it up.
     .sort((a, b) => b.length - a.length);

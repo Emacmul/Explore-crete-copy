@@ -1465,7 +1465,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
               onClick={handleRestartFromLastKnown}
               disabled={!canStart}
               title={!canStart ? (!savedOffline ? t('player.mustSaveFirst') : t('player.mustConfirmSafetyFirst')) : undefined}
-              className="shrink-0 border-blue-500 text-blue-300 hover:bg-blue-900/40 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="shrink-0 bg-slate-800 border-blue-500 text-blue-200 hover:bg-blue-900/50 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {t('player.restartFromHere')}
             </Button>

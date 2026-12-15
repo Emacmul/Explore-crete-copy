@@ -27,7 +27,7 @@ const WAYPOINT_TYPES = [
 
 const EMPTY_WAYPOINT = { lat: '', lng: '', type: 'landmark', name: '', description: '', image_urls: [] };
 
-import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage, removeWaypointImage, setWaypointCaption } from '@/lib/waypointImages';
+import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage, removeWaypointImage, setWaypointCaption, moveWaypointImage } from '@/lib/waypointImages';
 import { cleanWaypointTitle } from '@/lib/walkWaypoints';
 import WaypointPhotoGrid from './WaypointPhotoGrid';
 
@@ -144,6 +144,7 @@ function AddWaypointForm({ newWp, setNewWp, addError, onSave, onCancel, onImageU
           onAdd={(file) => onImageUpload(file)}
           onRemove={(i) => setNewWp(p => ({ ...p, ...removeWaypointImage(p, i) }))}
           onCaptionChange={(i, val) => setNewWp(p => ({ ...p, image_captions: setWaypointCaption(p, i, val) }))}
+          onMove={(from, to) => setNewWp(p => ({ ...p, ...moveWaypointImage(p, from, to) }))}
         />
         {(newWp.image_urls || []).length > 0 && (
           <p className="text-xs text-slate-500 mt-1">{newWp.image_urls.length}/{MAX_WAYPOINT_IMAGES} photos</p>
@@ -458,6 +459,7 @@ export default function WaypointEditor({ waypoints, onChange, onSave, saving, co
                         onAdd={(file) => handleImageUpload(file, index)}
                         onRemove={(i) => onChange(waypoints.map((w, idx) => idx === index ? { ...w, ...removeWaypointImage(w, i) } : w))}
                         onCaptionChange={(i, val) => onChange(waypoints.map((w, idx) => idx === index ? { ...w, image_captions: setWaypointCaption(w, i, val) } : w))}
+                        onMove={(from, to) => onChange(waypoints.map((w, idx) => idx === index ? { ...w, ...moveWaypointImage(w, from, to) } : w))}
                       />
                     </div>
                     {onSave && (

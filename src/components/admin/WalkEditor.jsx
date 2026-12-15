@@ -1618,7 +1618,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               onClick={handleDownloadBackup}
               disabled={downloadingBackup}
               title="Download every waypoint's and segment's current script (.docx) and audio clip as one zip, as a safety copy."
-              className="border-slate-500 text-slate-300 hover:text-white gap-2"
+              className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 hover:text-white gap-2"
             >
               {downloadingBackup
                 ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -2353,7 +2353,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 onClick={handleSaveAndDownloadGpx}
                 disabled={downloadingGpx || saving}
                 title="Save the route, then download it as a GPX backup file"
-                className="border-slate-500 text-slate-300 hover:text-white gap-2"
+                className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 hover:text-white gap-2"
               >
                 {downloadingGpx ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
                 Save &amp; Download GPX

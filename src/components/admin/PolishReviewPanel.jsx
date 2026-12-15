@@ -121,8 +121,8 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
               onClick={markReviewed}
               disabled={busy || disabled || walk.finished}
               className={reviewed
-                ? 'border-emerald-600 text-emerald-300 hover:bg-emerald-900/30 gap-2'
-                : 'border-slate-600 text-slate-200 hover:bg-slate-700 gap-2'}
+                ? 'bg-slate-800 border-emerald-600 text-emerald-300 hover:bg-emerald-900/40 gap-2'
+                : 'bg-slate-800 border-slate-600 text-slate-100 hover:bg-slate-700 gap-2'}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               {reviewed ? 'Reviewed — undo' : 'Mark tour as reviewed'}
@@ -133,7 +133,7 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
                 variant="outline"
                 onClick={unlock}
                 disabled={busy}
-                className="border-amber-600 text-amber-300 hover:bg-amber-900/30 gap-2"
+                className="bg-slate-800 border-amber-600 text-amber-200 hover:bg-amber-900/40 gap-2"
               >
                 <Lock className="w-3.5 h-3.5" /> Unlock for polishing
               </Button>
@@ -144,7 +144,7 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
                 variant="ghost"
                 onClick={undo}
                 disabled={busy || disabled}
-                className="text-slate-400 hover:text-slate-200 gap-2"
+                className="text-slate-300 hover:text-white hover:bg-slate-700/60 gap-2"
               >
                 <Undo2 className="w-3.5 h-3.5" /> Undo last polish
               </Button>

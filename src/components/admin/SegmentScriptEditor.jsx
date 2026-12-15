@@ -208,7 +208,7 @@ export default function SegmentScriptEditor({ segmentScripts, onSegmentScriptsCh
                 <Button
                   onClick={handleDownloadScript}
                   variant="outline"
-                  className="border-green-600 text-green-300 hover:bg-green-900/30 gap-2 w-full"
+                  className="bg-slate-800 border-green-600 text-green-300 hover:bg-green-900/40 gap-2 w-full"
                 >
                   <Download className="w-4 h-4" /> Download .docx Script
                 </Button>

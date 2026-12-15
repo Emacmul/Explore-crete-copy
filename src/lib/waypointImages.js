@@ -75,3 +75,20 @@ export function removeWaypointImage(waypoint, index) {
     image_captions: getWaypointCaptions(waypoint).filter((_, i) => i !== index),
   };
 }
+
+// Returns the new { image_urls, image_captions } pair after moving the photo at `from` to
+// position `to` (Enda, 2026-12-15: photos must be reorderable without deleting and
+// re-uploading them). Both arrays move together, so a caption always stays with its photo.
+// Out-of-range moves return the waypoint untouched.
+export function moveWaypointImage(waypoint, from, to) {
+  const images = [...getWaypointImages(waypoint)];
+  const captions = [...getWaypointCaptions(waypoint)];
+  if (from === to || from < 0 || to < 0 || from >= images.length || to >= images.length) {
+    return { image_urls: images, image_captions: captions };
+  }
+  const [image] = images.splice(from, 1);
+  images.splice(to, 0, image);
+  const [caption] = captions.splice(from, 1);
+  captions.splice(to, 0, caption);
+  return { image_urls: images, image_captions: captions };
+}

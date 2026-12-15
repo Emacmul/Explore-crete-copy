@@ -2320,7 +2320,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
                   type="button" variant="outline"
                   onClick={handleDownload}
                   disabled={!hasSegmentAudios || busy}
-                  className="border-slate-500 text-slate-300 gap-2"
+                  className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 gap-2"
                 >
                   <Download className="w-4 h-4" /> Download
                 </Button>
