@@ -40,6 +40,7 @@ import {
 import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
 import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 
+
 export default async function(req) {
   try {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
