@@ -37,7 +37,7 @@ import { findAssociation, loadProductRegister, syncProductAssociations } from '.
 // Protected-term lock (Enda, 2026-12-15): a LinguaGloss term in the English master must
 // survive every save in exactly the same spelling. See protectedTermGuard.ts.
 import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
-import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 
 // NOTE (2026-09-25): this function's DEPLOYMENT is wedged — four re-saves across two
 // days never reached the deployed endpoint, which still runs pre-lock code. The
@@ -436,7 +436,7 @@ export default async function(req) {
         ? await base44.asServiceRole.entities.Walk.get(String(existing.clone_of)).catch(() => null)
         : null;
       if (master) {
-        const words = await fetchPronunciationWords().catch(() => null);
+        const words = await fetchTranslationProtectedWords(base44).catch(() => null);
         if (words && words.length > 0) {
           const unlocked = await loadUnlockedTerms(base44, String(id));
           protectedViolations = violationsForPairs(pairsFromTourPatch(master, allowed, existing), words, unlocked);

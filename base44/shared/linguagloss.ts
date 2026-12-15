@@ -96,6 +96,35 @@ export async function fetchPronunciationEntries(): Promise<{ word: string; ipa: 
   }
 }
 
+// Every entry WITH its own id (2026-12-15). The per-entry "Protected in translations" decision
+// is stored on THIS app (PronunciationProtection), keyed by the LinguaGloss entry id — so
+// translation needs the ids, not just the words. Own cache, same TTL as the two above; the
+// rows are the same single list call, so this costs nothing extra on a warm instance.
+let rowCache: { rows: { id: string; word: string; language: string; ipa: string }[]; fetchedAt: number } | null = null;
+
+export async function fetchPronunciationEntryRows(): Promise<{ id: string; word: string; language: string; ipa: string }[] | null> {
+  if (rowCache && Date.now() - rowCache.fetchedAt < CACHE_TTL_MS) return rowCache.rows;
+
+  const linguagloss = await linguaglossClient().catch(() => null);
+  if (!linguagloss) return null;
+
+  try {
+    const list = await linguagloss.entities.PronunciationEntry.list('original_word', 2000);
+    const rows = (Array.isArray(list) ? list : [])
+      .map((e: any) => ({
+        id: String(e?.id || ''),
+        word: String(e?.original_word || '').trim(),
+        language: String(e?.language_origin || '').trim(),
+        ipa: String(e?.ipa_notation || '').trim(),
+      }))
+      .filter((e) => e.id && e.word);
+    rowCache = { rows, fetchedAt: Date.now() };
+    return rows;
+  } catch {
+    return rowCache?.rows || null;
+  }
+}
+
 // Turns the LinguaGloss client's raw failure into something an admin can act on. Base44
 // retired ACCOUNT API keys (replacing them with personal access tokens), so an old-style
 // LINGUAGLOSS_API_KEY, which was an account key, now fails with a

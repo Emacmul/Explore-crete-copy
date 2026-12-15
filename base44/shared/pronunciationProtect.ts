@@ -86,6 +86,36 @@ const ENGLISH_FUNCTION_WORDS = new Set([
 // The names they belong to are protected instead, as whole phrases, just below.
 const TRANSLATION_IGNORED_WORDS = new Set(['resume', 'stay', 'safe', 'offline', 'crete', 'magical']);
 
+// Entries that are ordinary English words (or a bare article) and are therefore there ONLY
+// for pronunciation, never for protection (2026-12-15, per Enda's "Protected in translations"
+// tick). These are the ones actually sitting in the dictionary today; the list is deliberately
+// short and explicit rather than a guess at every English word. An admin can always overrule
+// any of it per entry with the tick box — this only decides the DEFAULT and which entries the
+// dictionary screen suggests switching off.
+const PRONUNCIATION_ONLY_WORDS = new Set(['battle', 'repatriate']);
+
+// Default for an entry with no explicit decision: a name is protected, an ordinary English
+// word is not. Everything non-English (Greek, Turkish, Italian, German…) is a name or a
+// foreign term and stays protected, which is the safe direction.
+export function defaultTranslationProtected(word: string): boolean {
+  const w = String(word || '').trim().toLowerCase();
+  if (!w) return false;
+  if (TRANSLATION_IGNORED_WORDS.has(w) || PRONUNCIATION_ONLY_WORDS.has(w)) return false;
+  if (ENGLISH_FUNCTION_WORDS.has(w)) return false;
+  return true;
+}
+
+// Entries worth an admin's second look: protected, but they look like ordinary words rather
+// than names. Purely a suggestion shown in the dictionary screen — it changes nothing itself.
+// 'del' / 'dei' (Italian "of the") and 'το' (Greek "the") are grammar, not names: they were
+// added to say the surrounding Italian/Greek name correctly, but as protected words they stop
+// an ordinary article from ever being translated. Not switched off automatically — an admin
+// looks at these three and decides.
+const SUGGEST_SWITCHING_OFF = new Set(['battle', 'repatriate', 'del', 'dei', 'το']);
+export function suggestSwitchingOff(word: string): boolean {
+  return SUGGEST_SWITCHING_OFF.has(String(word || '').trim().toLowerCase());
+}
+
 // Phrases that ARE names and must survive translation exactly as written, whatever the
 // dictionary happens to contain (Enda, 2026-12-15). Added to the candidates directly so the
 // protection does not depend on how LinguaGloss was filled in: "Stay Safe Offline" is the

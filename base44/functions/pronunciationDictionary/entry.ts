@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
-import { resolveActor } from '../../shared/backendActor.ts';
+import { resolveActor, resolveActorEmail } from '../../shared/backendActor.ts';
 // The LinguaGloss client + secret lookup now live in shared/linguagloss.ts — translateScript
 // needs the same dictionary access (2026-11-04), so it can't stay private to this function.
 import { linguaglossClient, linguaglossErrorMessage } from '../../shared/linguagloss.ts';
@@ -9,6 +9,10 @@ import { linguaglossClient, linguaglossErrorMessage } from '../../shared/linguag
 // completely separate Base44 app/database, with its own separate pool of the same kind of
 // limit) for the actual dictionary reads/writes.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
+// Per-entry "Protected in translations" decisions (2026-12-15, Enda) — stored on THIS app,
+// keyed by the LinguaGloss entry id, because the LinguaGloss app itself is never altered.
+import { loadProtectionFlags, clearProtectionFlagCache } from '../../shared/termProtection.ts';
+import { defaultTranslationProtected, suggestSwitchingOff } from '../../shared/pronunciationProtect.ts';
 
 // Bridge to LinguaGloss (linguagloss.magicalcrete.com) — Enda's SEPARATE Base44 app that
 // holds the pronunciation dictionary used to steer PCV audio (PronunciationEntry:
@@ -55,7 +59,7 @@ Deno.serve(async (req) => {
     // during audio generation all read the same list and are untouched. Checked BEFORE the
     // LinguaGloss client is built, so a refused write never reaches LinguaGloss at all.
     const canEdit = actor.kind === 'admin';
-    if ((action === 'create' || action === 'update') && !canEdit) {
+    if ((action === 'create' || action === 'update' || action === 'set_protected') && !canEdit) {
       return Response.json({
         error: 'Only administrators can add or change pronunciation dictionary entries.',
       }, { status: 403 });
@@ -76,13 +80,26 @@ Deno.serve(async (req) => {
         linguagloss.entities.PronunciationEntry.list('original_word', 2000),
         linguagloss.entities.Language.list('name', 200),
       ]);
+      // The tick box itself: an explicit decision when one exists, otherwise the entry's
+      // default (a name is protected, an ordinary English word is not).
+      const flags = await loadProtectionFlags(base44);
       return Response.json({
-        entries: (entries || []).map((e) => ({
-          id: e.id,
-          original_word: e.original_word || '',
-          language_origin: e.language_origin || '',
-          ipa_notation: e.ipa_notation || '',
-        })),
+        entries: (entries || []).map((e) => {
+          const explicit = e.id in flags;
+          const protectedNow = explicit ? flags[e.id] : defaultTranslationProtected(e.original_word || '');
+          return {
+            id: e.id,
+            original_word: e.original_word || '',
+            language_origin: e.language_origin || '',
+            ipa_notation: e.ipa_notation || '',
+            protected: protectedNow,
+            // True when nobody has decided yet — the screen can say "default".
+            protected_is_default: !explicit,
+            // Protected, but it looks like an ordinary word rather than a name — worth a
+            // second look. Only ever a suggestion; the admin decides.
+            suggest_off: protectedNow && suggestSwitchingOff(e.original_word || ''),
+          };
+        }),
         languages: (languages || []).map((l) => l.name).filter(Boolean),
         // The interface hides the add/edit controls on exactly this flag, so the screen and
         // the server can never disagree about who may change the dictionary.
@@ -111,8 +128,39 @@ Deno.serve(async (req) => {
           original_word: created.original_word || original_word,
           language_origin: created.language_origin || language_origin,
           ipa_notation: created.ipa_notation || ipa_notation,
+          // A brand-new entry starts on its default: protected unless it is an ordinary
+          // English word. The admin can untick it on the row straight away.
+          protected: defaultTranslationProtected(created.original_word || original_word),
+          protected_is_default: true,
+          suggest_off: false,
         },
       });
+    }
+
+    // "Protected in translations" (2026-12-15, Enda). Only the tick is stored here — the
+    // dictionary entry itself is never touched, so LinguaGloss stays exactly as it was.
+    if (action === 'set_protected') {
+      const id = body.id ? String(body.id) : '';
+      if (!id) return Response.json({ error: 'Missing id' }, { status: 400 });
+      const protectedNow = body.protected === true;
+
+      const existing = await base44.asServiceRole.entities.PronunciationProtection.filter({ entry_id: id });
+      const row = Array.isArray(existing) ? existing[0] : null;
+      const payload = {
+        entry_id: id,
+        protected: protectedNow,
+        original_word: String(body.original_word || '').trim(),
+        language_origin: String(body.language_origin || '').trim(),
+        decided_by_email: await resolveActorEmail(base44, body, actor).catch(() => ''),
+        decided_at: new Date().toISOString(),
+      };
+      if (row) await base44.asServiceRole.entities.PronunciationProtection.update(row.id, payload);
+      else await base44.asServiceRole.entities.PronunciationProtection.create(payload);
+
+      // The word lists are cached for a few minutes inside a warm function instance; clearing
+      // it means the very next translation already honours the new tick.
+      clearProtectionFlagCache();
+      return Response.json({ ok: true, id, protected: protectedNow });
     }
 
     if (action === 'update') {

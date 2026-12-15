@@ -5,7 +5,7 @@ import { loadTranslationTarget, TRANSLATION_REFUSAL } from '../../shared/tourTra
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 import { protectPhrases } from '../../shared/protectedPhrases.ts';
 import { protectDictionaryWords, findLeftoverMarkers } from '../../shared/pronunciationProtect.ts';
-import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 import { splitTitleCode, codePrefixFor, titleWithCode, repairTitleCodes } from '../../shared/titleCodes.ts';
 // The protected-term lock (Enda, 2026-12-15) — the same mechanical comparison the save paths
 // use, applied to what the polish itself is about to write.
@@ -719,7 +719,7 @@ export default async function(req) {
       const walk = await base44.asServiceRole.entities.Walk.get(walkId);
       if (!walk) return Response.json({ error: 'Tour not found.' }, { status: 404 });
       if (walk.clone_of) return Response.json({ ok: true, missing: [], notMaster: true });
-      const words = await fetchPronunciationWords().catch(() => null);
+      const words = await fetchTranslationProtectedWords(base44).catch(() => null);
       if (words === null) {
         return Response.json({ ok: false, unavailable: true, missing: [] });
       }
@@ -752,7 +752,7 @@ export default async function(req) {
     // Every protected term this tour's English contains, and the ones an admin has waived
     // for it — what the editor shows as locked words.
     if (action === 'protected_terms') {
-      const words = await fetchPronunciationWords().catch(() => null);
+      const words = await fetchTranslationProtectedWords(base44).catch(() => null);
       const unlocked = Array.from(await loadUnlockedTerms(base44, clone.id));
       if (words === null) return Response.json({ ok: false, unavailable: true, terms: [], unlocked });
       const texts: string[] = [];
@@ -1046,7 +1046,7 @@ export default async function(req) {
       const batch = batchOf(liveItems);
       // A dictionary that could not be read is reported to the narrator, never silently
       // trusted: `null` means LinguaGloss was unreachable, `[]` means it is genuinely empty.
-      const dictionary = await fetchPronunciationWords().catch(() => null);
+      const dictionary = await fetchTranslationProtectedWords(base44).catch(() => null);
       const protectedWords = dictionary || [];
       const protectionUnavailable = dictionary === null;
 

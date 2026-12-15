@@ -6,7 +6,7 @@ import { callGroqWithKeyRotation } from '../../shared/groqKeyRotation.ts';
 import { translateWithGoogle } from '../../shared/googleTranslate.ts';
 import { protectPhrases, substituteTitleMentions } from '../../shared/protectedPhrases.ts';
 import { protectDictionaryWords, findLeftoverMarkers } from '../../shared/pronunciationProtect.ts';
-import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 // Per Enda / Base44 support: retries a real 429 from Base44's OWN entity/database calls
 // (separate from the Groq rate-limit handling above, which is a different, third-party
 // 429) with a short backoff — see withEntityRetry.ts's own header comment.
@@ -652,7 +652,9 @@ ${JSON.stringify(payload)}`,
     // the translated script for audio.
     let dictionaryUnavailable = false;
     try {
-      const dictionaryWords = await fetchPronunciationWords();
+      // Only entries ticked "Protected in translations" (2026-12-15) — an entry that is in
+      // the dictionary purely for pronunciation is translated like any other word.
+      const dictionaryWords = await fetchTranslationProtectedWords(base44);
       if (dictionaryWords === null) {
         dictionaryUnavailable = true;
       } else {

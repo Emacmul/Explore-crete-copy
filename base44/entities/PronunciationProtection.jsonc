@@ -1,0 +1,63 @@
+{
+  "name": "PronunciationProtection",
+  "type": "object",
+  "properties": {
+    "entry_id": {
+      "type": "string",
+      "description": "The LinguaGloss pronunciation-dictionary entry this decision belongs to (its own PronunciationEntry id). One row per entry, ever \u2014 the dictionary itself lives in a SEPARATE app and is never altered by this feature, so the 'Protected in translations' tick lives here instead, keyed to that entry. An entry with no row simply uses its default (protected unless it is an ordinary English word)."
+    },
+    "original_word": {
+      "type": "string",
+      "description": "Snapshot of the dictionary word at the moment the decision was made, so this row is readable on its own \u2014 e.g. 'resume' \u2014 without having to look the id up in LinguaGloss."
+    },
+    "language_origin": {
+      "type": "string",
+      "description": "Snapshot of the entry's language at the moment the decision was made (e.g. 'English'), for the same reason as original_word."
+    },
+    "protected": {
+      "type": "boolean",
+      "default": true,
+      "description": "THE tick box. True = this word must survive translation exactly as written, in its original spelling and script (a name, a place, a brand word). False = the entry is in the dictionary ONLY so the audio says it correctly, and translation is free to translate it like any other word \u2014 'resume', 'stay', 'safe', 'offline', 'the', 'repatriate' and a bare 'Crete' are the cases that caused real damage before this existed (Dutch 'niet resume', German 'Der The Spaziergang'). This is read by every translation path (translateScript, polishTranslation, saveWalkForBackend, importTourTexts) and by the protected-term lock, so a term switched off here is neither protected nor enforced."
+    },
+    "decided_by_email": {
+      "type": "string",
+      "description": "The administrator who last changed the tick, for the audit trail."
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the tick was last changed."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Optional free-text notes for internal reference."
+    }
+  },
+  "required": [
+    "entry_id",
+    "protected"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

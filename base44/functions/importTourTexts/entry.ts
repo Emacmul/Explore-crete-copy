@@ -38,7 +38,7 @@ import {
 // Protected-term lock (Enda, 2026-12-15): a Word import is checked exactly like a save — a
 // respelled name in the file is refused, and the file changes nothing at all.
 import { pairsFromTourPatch, violationsForPairs, describeViolations, loadUnlockedTerms } from '../../shared/protectedTermGuard.ts';
-import { fetchPronunciationWords } from '../../shared/linguagloss.ts';
+import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 
 export default async function(req) {
   try {
@@ -286,7 +286,7 @@ export default async function(req) {
       ? await base44.asServiceRole.entities.Walk.get(String(walk.clone_of)).catch(() => null)
       : null;
     if (master) {
-      const words = await fetchPronunciationWords().catch(() => null);
+      const words = await fetchTranslationProtectedWords(base44).catch(() => null);
       if (words && words.length > 0) {
         const unlocked = await loadUnlockedTerms(base44, walk.id);
         const violations = violationsForPairs(pairsFromTourPatch(master, { ...tourPatch, waypoints: next }, walk), words, unlocked);

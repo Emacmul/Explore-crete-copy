@@ -50,6 +50,13 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
   const [newIpa, setNewIpa] = useState('');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState('');
+  // "Protected in translations" (2026-12-15, Enda): the dictionary also decides which words
+  // translation must leave alone. An entry that is there only so the audio says it correctly
+  // ("resume", "the", "stay") must NOT be protected, or it stays untranslated in every
+  // language. The tick lives on this app, keyed to the LinguaGloss entry — the dictionary
+  // itself is never altered.
+  const [togglingId, setTogglingId] = useState(null);
+  const [showSuggested, setShowSuggested] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -84,17 +91,21 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
     load();
   }, [open, initialQuery, load]);
 
+  // Entries that are protected but look like ordinary words — shown as a suggestion only.
+  const suggested = useMemo(() => entries.filter((e) => e.suggest_off), [entries]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const base = showSuggested ? entries.filter((e) => e.suggest_off) : entries;
     const list = !q
-      ? entries
-      : entries.filter((e) =>
+      ? base
+      : base.filter((e) =>
           (e.original_word || '').toLowerCase().includes(q)
           || (e.language_origin || '').toLowerCase().includes(q)
           || (e.ipa_notation || '').toLowerCase().includes(q)
         );
     return [...list].sort((a, b) => (a.original_word || '').localeCompare(b.original_word || ''));
-  }, [entries, query]);
+  }, [entries, query, showSuggested]);
 
   const startEdit = (entry) => {
     if (!canEdit) return;
@@ -154,6 +165,30 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
     setAdding(false);
   };
 
+  const toggleProtected = async (entry) => {
+    if (!canEdit || togglingId) return;
+    const next = !entry.protected;
+    setTogglingId(entry.id);
+    setError('');
+    // Optimistic: the tick flips immediately, and reverts if the server refuses.
+    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, protected: next, protected_is_default: false, suggest_off: false } : e)));
+    try {
+      const res = await base44.functions.invoke('pronunciationDictionary', {
+        action: 'set_protected',
+        id: entry.id,
+        protected: next,
+        original_word: entry.original_word,
+        language_origin: entry.language_origin,
+        ...getNarratorAuthPayload(),
+      });
+      if (res?.data?.error) throw new Error(res.data.error);
+    } catch (err) {
+      setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, protected: entry.protected, protected_is_default: entry.protected_is_default, suggest_off: entry.suggest_off } : e)));
+      setError(getFnErrorMessage(err, 'Could not save that setting.'));
+    }
+    setTogglingId(null);
+  };
+
   const handleCopy = async (entry) => {
     try {
       await navigator.clipboard.writeText(entry.original_word);
@@ -187,6 +222,27 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
             className="bg-slate-800 border-slate-600 text-white pl-8"
             autoFocus
           />
+        </div>
+
+        {/* "Protected in translations" explained once, at the top, so the tick on each row
+            needs no explanation of its own. The suggestion filter is the admin's own list
+            of entries that are protected but look like ordinary words. */}
+        <div className="shrink-0 flex flex-wrap items-center gap-2">
+          <p className="text-xs text-slate-400 flex-1 min-w-[220px]">
+            Tick <span className="text-slate-200 font-medium">Protected in translations</span> for names
+            and foreign words that must never be translated. Leave it off for entries that are here
+            only so the audio pronounces them — those translate like any other word.
+          </p>
+          {suggested.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowSuggested((v) => !v)}
+              className="shrink-0 bg-amber-900/30 hover:bg-amber-900/50 border-amber-500 text-amber-100"
+            >
+              {showSuggested ? 'Show all entries' : `Suggested off (${suggested.length})`}
+            </Button>
+          )}
         </div>
 
         {error && (
@@ -255,6 +311,26 @@ export default function PronunciationDictionaryDialog({ open, onClose, onInsert,
                         <span className="text-[11px] text-slate-500 uppercase tracking-wide">{entry.language_origin}</span>
                       </div>
                       {entry.ipa_notation && <span className="text-xs text-slate-400 font-mono">{entry.ipa_notation}</span>}
+                      <label className={`mt-1 flex items-center gap-1.5 select-none ${canEdit ? 'cursor-pointer' : 'cursor-default'}`}>
+                        <input
+                          type="checkbox"
+                          checked={entry.protected === true}
+                          disabled={!canEdit || togglingId === entry.id}
+                          onChange={() => toggleProtected(entry)}
+                          className="w-3.5 h-3.5 accent-emerald-500"
+                        />
+                        <span className={`text-[11px] ${entry.protected ? 'text-emerald-300' : 'text-slate-500'}`}>
+                          Protected in translations
+                        </span>
+                        {entry.protected_is_default && (
+                          <span className="text-[10px] text-slate-500">(default)</span>
+                        )}
+                        {entry.suggest_off && (
+                          <span className="text-[10px] text-amber-300 bg-amber-900/40 border border-amber-700/60 rounded px-1">
+                            suggested off
+                          </span>
+                        )}
+                      </label>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button

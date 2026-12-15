@@ -1,6 +1,6 @@
 import { callClaudeJson } from './anthropic.ts';
 import { protectDictionaryWords } from './pronunciationProtect.ts';
-import { fetchPronunciationWords } from './linguagloss.ts';
+import { fetchTranslationProtectedWords } from './termProtection.ts';
 import { splitTitleCode } from './titleCodes.ts';
 
 // Language notes that learn automatically (Enda, 2026-12-15).
@@ -71,7 +71,7 @@ export async function learnLanguageRules({
   const language = String(clone?.target_language || 'English');
   if (!row) return { learned: 0, pending: 0, duplicates: 0, merged: 0, changes: 0, language };
 
-  const words = (await fetchPronunciationWords().catch(() => null)) || [];
+  const words = (await fetchTranslationProtectedWords(base44).catch(() => null)) || [];
   const titleField = titleFieldOf(clone);
   const masterByUid = new Map<string, any>();
   (Array.isArray(master?.waypoints) ? master.waypoints : []).forEach((wp: any, i: number) => masterByUid.set(stopUid(wp, i), wp));

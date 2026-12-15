@@ -1309,6 +1309,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                             onAdd={(file) => handleImageUpload(file, index)}
                             onRemove={(i) => removeImage(index, i)}
                             onCaptionChange={(i, val) => updateWaypoint(index, { image_captions: setWaypointCaption(wp, i, val) })}
+                            onMove={(from, to) => moveImage(index, from, to)}
                           />
                         </div>
 
