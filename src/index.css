@@ -77,6 +77,34 @@
     --sidebar-border: 240 3.7% 15.9%;
     --sidebar-ring: 217.2 91.2% 59.8%;
   }
+
+  /* Admin / Narrator back end (2026-12-15, Enda: "never use light on light ever again").
+     The back end is dark (slate), but the shared building blocks — buttons, tabs, menus,
+     dialogs, switches, checkboxes — take their colours from the variables above, which
+     are the white customer-side theme. So an "outline" button with no colour of its own
+     came out white, and a disabled one white with pale grey text. This palette is switched
+     on for the whole page (the <html> element, so pop-up menus and dialogs get it too)
+     only while an Admin or Narrator screen is open — see src/lib/useAdminTheme.js. The
+     customer screens keep the light theme. Colours are Tailwind's slate scale. */
+  .admin-theme {
+    --background: 217 33% 17%;          /* slate-800: outline buttons, inputs, active tab */
+    --foreground: 210 40% 96%;          /* slate-100 */
+    --card: 222 47% 11%;                /* slate-900 */
+    --card-foreground: 210 40% 96%;
+    --popover: 222 47% 11%;             /* menus and drop-downs */
+    --popover-foreground: 210 40% 96%;
+    --primary: 271 81% 56%;             /* purple-600, the back end's main-action colour */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 215 25% 27%;           /* slate-700 */
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;    /* slate-400 */
+    --accent: 215 25% 27%;              /* hover colour of outline and ghost buttons */
+    --accent-foreground: 0 0% 100%;
+    --border: 215 19% 35%;              /* slate-600 */
+    --input: 215 19% 35%;
+    --ring: 215 20% 65%;
+  }
 }
 
 

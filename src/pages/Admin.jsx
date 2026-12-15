@@ -8,6 +8,7 @@ import { Loader2, ShieldCheck, ArrowLeft, LogOut, Eye, EyeOff } from 'lucide-rea
 import { createPageUrl } from '@/utils';
 import { Link, useNavigate } from 'react-router-dom';
 import BackendShell from '@/components/admin/BackendShell';
+import useAdminTheme from '@/lib/useAdminTheme';
 
 // Same session storage Narr.jsx uses — both hats sign in through narrLogin, so
 // one stored session serves both pages: an admin who opened the Admin panel and
@@ -25,6 +26,8 @@ const SESSION_KEY = 'narr_session';
  * record with their own backend password.
  */
 export default function Admin() {
+  // Dark back-end colours for buttons, menus and dialogs (see useAdminTheme.js).
+  useAdminTheme();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState(() => {

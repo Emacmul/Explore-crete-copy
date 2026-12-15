@@ -85,6 +85,23 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-15 — Back end: no more white / light-on-light buttons, anywhere (Enda)
+Why: Enda: "never use this light on light ever again". Base44 fixed buttons one by one
+(72c093a) and missed others, e.g. "Restore the original wording" (PolishSettingsPanel).
+Root cause: the shared building blocks (Button outline/ghost/secondary, tabs, switches,
+checkboxes, menus, dialogs) take colours from the CSS variables in index.css, which are
+the WHITE customer theme. Any back-end button without its own bg-* class came out white.
+Fix (one place, covers every button incl. future ones):
+- index.css: new `.admin-theme` palette (slate scale; purple-600 as primary).
+- src/lib/useAdminTheme.js (new): puts `admin-theme` on <html> while open, removes on close
+  (on <html> so pop-up menus/dialogs, drawn outside the page box, get it too).
+- pages/Admin.jsx and pages/Narr.jsx call useAdminTheme(). Customer screens unchanged (light).
+- Visible side effects in the back end: plain default buttons, active toggles, checked
+  switches/checkboxes and badges are purple instead of black; default borders slate-600.
+- Checked: rendered before/after in a headless browser (outline, disabled, ghost,
+  secondary, tabs, switch, checkbox, badge, input, select menu); customer buttons
+  unchanged; vite build OK. No backend function changed.
+
 ## 2026-12-15 — No-GPS and Weak-GPS messages removed completely (Enda)
 Why: Enda's decision. Stay Safe Offline (the Play buttons) carries the tour when GPS drops;
 the spoken/visual GPS alerts only "broke the spell". Base44's earlier removal was incomplete

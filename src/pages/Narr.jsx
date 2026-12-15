@@ -8,6 +8,7 @@ import { Loader2, Mic, ArrowLeft, LogOut, Eye, EyeOff } from 'lucide-react';
 import { createPageUrl } from '@/utils';
 import { Link, useNavigate } from 'react-router-dom';
 import BackendShell from '@/components/admin/BackendShell';
+import useAdminTheme from '@/lib/useAdminTheme';
 
 const SESSION_KEY = 'narr_session';
 
@@ -31,6 +32,8 @@ const SESSION_KEY = 'narr_session';
  * benefit.
  */
 export default function Narr() {
+  // Dark back-end colours for buttons, menus and dialogs (see useAdminTheme.js).
+  useAdminTheme();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState(() => {
