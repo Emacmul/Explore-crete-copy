@@ -43,6 +43,7 @@ export default async function(req) {
 
     const all = await base44.asServiceRole.entities.Walk.list('-created_date');
 
+
     // Audio gate (Enda, 2026-12-12): a WalkAbout/DriveAbout only gets its audio after an
     // edited text file has been imported for it, so every tour handed out here carries
     // whether that has happened yet. One query for the whole list rather than one per
