@@ -16,7 +16,7 @@ import WaypointPhotoGrid from './WaypointPhotoGrid';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import WaypointEnglishReference from './WaypointEnglishReference';
 import StopPolishReview from '@/components/admin/StopPolishReview';
-import WaypointPhotoThumbs from '@/components/walks/WaypointPhotoThumbs';
+import WaypointCaptionEditor from './WaypointCaptionEditor';
 import { base44 } from '@/api/base44Client';
 import AudioTriggerFields from './AudioTriggerFields';
 import NarrationTtsEditor from './NarrationTtsEditor';
@@ -266,7 +266,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1143,12 +1143,14 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                             <Input value={wp.description} readOnly className="bg-slate-800 border-slate-600 text-slate-300 h-8 text-sm" />
                           </div>
                         )}
-                        {getWaypointImages(wp).length > 0 && (
-                          <div>
-                            <Label className="text-slate-400 text-xs mb-1 block">Photos</Label>
-                            <WaypointPhotoThumbs waypoint={wp} size="w-16 h-16" />
-                          </div>
-                        )}
+                        {/* Per Enda (2026-12-15): in every clone the photos are locked (they
+                            come from the master, in the master's order), but the caption under
+                            each photo stays editable — it is the narrator's translation work,
+                            and narrators may save image_captions (narratorWalkFields.ts). */}
+                        <WaypointCaptionEditor
+                          waypoint={wp}
+                          onCaptionChange={(i, val) => updateWaypoint(index, { image_captions: setWaypointCaption(wp, i, val) })}
+                        />
 
                         {/* Editable: Narration Script & TTS */}
                         <NarrationTtsEditor
@@ -1302,6 +1304,18 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           />
                         </div>
                         <div>
+                          {isClone ? (
+                            // Per Enda (2026-12-15): photos are locked in every clone, for an
+                            // Admin too — they are managed in the master and pushed to the
+                            // clones in the master's order. Captions stay editable and stay
+                            // with their own photo.
+                            getWaypointImages(wp).length > 0
+                              ? <WaypointCaptionEditor
+                                  waypoint={wp}
+                                  onCaptionChange={(i, val) => updateWaypoint(index, { image_captions: setWaypointCaption(wp, i, val) })}
+                                />
+                              : <p className="text-xs text-slate-500">No photos at this stop in the master tour.</p>
+                          ) : (<>
                           <Label className="text-slate-400 text-xs mb-1 block">Photos ({getWaypointImages(wp).length}/{MAX_WAYPOINT_IMAGES})</Label>
                           <WaypointPhotoGrid
                             waypoint={wp}
@@ -1311,6 +1325,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                             onCaptionChange={(i, val) => updateWaypoint(index, { image_captions: setWaypointCaption(wp, i, val) })}
                             onMove={(from, to) => moveImage(index, from, to)}
                           />
+                          </>)}
                         </div>
 
                         {/* Audio-only blocks — never rendered for a Walk/Hike. */}

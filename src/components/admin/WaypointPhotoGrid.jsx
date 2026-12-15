@@ -23,24 +23,66 @@ import {
 // caller applies the swap to both the photo list and its captions, so a caption always
 // travels with its own photo. The first photo is the one customers see first, so the
 // arrows are the whole ordering control — no drag handles, which misbehave on phones.
+//
+// Per Enda (2026-12-15, later): he needs to DRAG the photos into a new order on the
+// computer. A photo can now be grabbed with the mouse and dropped on any other photo's
+// place; its caption goes with it (same onMove as the arrows). Only the picture square is
+// draggable, never the caption box, so selecting caption text with the mouse still works.
+// The arrows stay for phones and tablets, where browser drag-and-drop doesn't work.
+// Clones never show this grid: their photos are locked (see WaypointCaptionEditor).
 export default function WaypointPhotoGrid({ waypoint, onAdd, onRemove, onCaptionChange, onMove, uploading }) {
   const images = getWaypointImages(waypoint);
   const captions = getWaypointCaptions(waypoint);
   const [preview, setPreview] = useState(null);
   const previewUrl = preview !== null ? images[preview] : null;
   const canReorder = typeof onMove === 'function' && images.length > 1;
+  // Mouse drag-and-drop: which photo is being dragged, and which place it is over.
+  const [dragFrom, setDragFrom] = useState(null);
+  const [dragOver, setDragOver] = useState(null);
+  const endDrag = () => { setDragFrom(null); setDragOver(null); };
   return (
     <div className="flex flex-wrap gap-2 items-start">
       {images.map((url, i) => (
-        <div key={i} className="flex flex-col gap-1 shrink-0 w-20">
-          <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-600 shrink-0">
+        <div
+          key={i}
+          className="flex flex-col gap-1 shrink-0 w-20"
+          onDragOver={canReorder ? (e) => {
+            if (dragFrom === null) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (dragOver !== i) setDragOver(i);
+          } : undefined}
+          onDrop={canReorder ? (e) => {
+            if (dragFrom === null) return;
+            e.preventDefault();
+            if (dragFrom !== i) onMove(dragFrom, i);
+            endDrag();
+          } : undefined}
+        >
+          <div
+            draggable={canReorder}
+            onDragStart={canReorder ? (e) => {
+              setDragFrom(i);
+              e.dataTransfer.effectAllowed = 'move';
+              // Some browsers only start a drag when some data is attached.
+              e.dataTransfer.setData('text/plain', String(i));
+            } : undefined}
+            onDragEnd={canReorder ? endDrag : undefined}
+            className={`relative w-20 h-20 rounded-lg overflow-hidden border shrink-0 ${
+              canReorder ? 'cursor-grab active:cursor-grabbing' : ''
+            } ${dragFrom === i ? 'opacity-40' : ''} ${
+              dragOver === i && dragFrom !== null && dragFrom !== i
+                ? 'border-purple-400 ring-2 ring-purple-400'
+                : 'border-slate-600'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setPreview(i)}
-              title="Click to see this photo full size"
+              title={canReorder ? 'Click to see this photo full size, or drag it to a new place' : 'Click to see this photo full size'}
               className="w-full h-full block"
             >
-              <img src={url} alt="waypoint" className="w-full h-full object-cover" />
+              <img src={url} alt="waypoint" draggable={false} className="w-full h-full object-cover" />
             </button>
             <button
               type="button"

@@ -85,6 +85,28 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-15 — Stop photos: drag to reorder in masters; locked in every clone (Enda)
+Why: Enda: "I need to be able to drag the images around, the caption obviously must
+follow the image. The photos must be locked in every clone ... But the captions must
+indeed remain editable, but stay with their image". Base44 had only added left/right arrows.
+- WaypointPhotoGrid.jsx: mouse drag-and-drop (native HTML5) — grab a photo, drop it on
+  another photo's place; uses the same onMove as the arrows, so the caption travels with
+  it. Only the picture square is draggable (caption text selection unaffected); dragged
+  photo dims, drop target gets a purple ring. Arrows kept for phones/tablets.
+- DrivingTourWaypointEditor.jsx: new prop isClone. Admin branch: in a clone the photo grid
+  (add/remove/move) is replaced by WaypointCaptionEditor (photos locked, captions editable).
+  Narrator branch: read-only WaypointPhotoThumbs replaced by WaypointCaptionEditor, so
+  narrators can translate captions in WalkAbout/DriveAbout clones too (narrators were
+  already allowed to save image_captions — narratorWalkFields.ts).
+- WalkEditor.jsx passes isClone={!!form.clone_of}. Plain Walk clones already used
+  WalkingCloneWaypointEditor (locked photos, editable captions) — unchanged.
+- Order reaches clones via the existing propagateWaypointImages (on master save), which
+  matches captions by photo, not by position: tested — master reorder A,B,C -> B,A,C keeps
+  each clone's translated caption with its own photo.
+- Checked in a headless browser: 3 drags (to end, back, to front) reorder photos and
+  captions together; caption typing still works; clone view has no drag/remove/arrows and
+  its captions save. vite build OK. No backend function changed.
+
 ## 2026-12-15 — Back end: no more white / light-on-light buttons, anywhere (Enda)
 Why: Enda: "never use this light on light ever again". Base44 fixed buttons one by one
 (72c093a) and missed others, e.g. "Restore the original wording" (PolishSettingsPanel).

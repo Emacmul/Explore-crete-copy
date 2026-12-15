@@ -2333,6 +2333,8 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 masterWaypoints={masterWalk?.waypoints || null}
                 polishStops={polishRow?.stops || []}
                 onStopReviewed={setStopReviewed}
+                // Clone (WalkAbout/DriveAbout): photos locked, captions editable.
+                isClone={!!form.clone_of}
                 onOpenSimulator={isDrivingAudioTour ? (rawIndex) => {
                   setSimulatorJumpIndex(rawIndex);
                   setActiveTab('narrate');
