@@ -16,14 +16,10 @@ import { useToast } from '@/components/ui/use-toast';
 // which a narrator's own save cannot write, are changed too. Matching ignores upper and
 // lower case. The last replace can be undone.
 //
-// Unsaved edits would be lost when the editor reloads the changed tour, so the box only
-// works when everything is saved.
-
-// The editor reloads after a change; this note brings it back to the Polish tab
-// (read once by WalkEditor).
-function comeBackToPolishTab(walkId) {
-  try { sessionStorage.setItem(`walkEditorReturnTab:${walkId}`, 'polish'); } catch { /* ignore */ }
-}
+// The server sends back exactly which texts it changed, and the editor puts them straight
+// into its open copy of the tour (onApplied) — no reload, so the narrator stays on the
+// same tab and the same stop (2026-12-16). Because that open copy must match what is
+// saved, the box only works when there are no unsaved edits.
 
 // The same word matching as the server (polishTranslation termRegex): whole words, any
 // spaces or punctuation between them, upper/lower case ignored — so "Maagd." finds the
@@ -44,7 +40,7 @@ function previewAfter(snippet, find, replaceWith) {
   return snippet.replace(rx, () => replaceWith);
 }
 
-export default function TourReplaceBox({ walk, polishRow, disabled = false, hasUnsavedChanges = false, onChanged }) {
+export default function TourReplaceBox({ walk, polishRow, disabled = false, hasUnsavedChanges = false, onChanged, onApplied }) {
   const { toast } = useToast();
   const [find, setFind] = useState('');
   const [replaceWith, setReplaceWith] = useState('');
@@ -76,13 +72,12 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
       const res = await polishCall('replace_apply', {
         walkId: walk.id, find, replace: replaceWith, keys: Array.from(ticked), saveRule,
       });
-      // A pop-up, because the editor reloads straight after and this box with it.
       toast({
         title: 'Replaced in the whole tour',
         description: `Changed ${res.changed} text${res.changed === 1 ? '' : 's'}${res.ruleSaved ? ', and saved as a rule for future polishes' : ''}.`,
       });
       setMatches(null);
-      comeBackToPolishTab(walk.id);
+      if (onApplied) onApplied(res.changes || []);
       if (onChanged) await onChanged();
     } catch (err) {
       setError(err.message || 'Nothing was changed.');
@@ -93,7 +88,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
     setBusy(true); setError(''); setMessage('');
     try {
       const res = await polishCall('replace_undo', { walkId: walk.id });
-      comeBackToPolishTab(walk.id);
+      if (onApplied) onApplied(res.changes || []);
       toast({
         title: 'Replace undone',
         description: `Put back ${res.restored} text${res.restored === 1 ? '' : 's'}${res.skipped ? ` (${res.skipped} left alone because they were changed again since)` : ''}.`,
@@ -142,7 +137,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
           <Input
             value={replaceWith}
             onChange={(e) => setReplaceWith(e.target.value)}
-            placeholder="e.g. Maria-Tenhemelopneming"
+            placeholder="e.g. Maria-Hemelvaart"
             disabled={blocked || busy}
             className="bg-slate-700 border-slate-500 text-white h-9 text-sm"
           />

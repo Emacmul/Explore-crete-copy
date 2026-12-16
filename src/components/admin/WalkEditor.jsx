@@ -20,6 +20,7 @@ import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
 import TourDisplayToggles from '@/components/admin/TourDisplayToggles';
 import TourPricingPanel from '@/components/admin/TourPricingPanel';
 import PolishReviewPanel from '@/components/admin/PolishReviewPanel';
+import ClaudePolishBox from '@/components/admin/ClaudePolishBox';
 import useTourPolish from '@/hooks/useTourPolish';
 import DrivingTourWaypointEditor from './DrivingTourWaypointEditor';
 import DrivingTourExportPanel from './DrivingTourExportPanel';
@@ -357,20 +358,8 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // 'waypoints' used to be the narrator default here, which doesn't exist as a button
   // for them any more — defaulting to it would land a narrator on a tab with no way
   // back to it via the tab bar.
-  // A one-time "come back to this tab" note (Enda, 2026-12-16): "Replace in whole tour"
-  // reloads the tour after changing it, which opens this editor afresh — without the note
-  // the narrator would land on the Narrate tab instead of the Polish tab they were on.
-  const returnTab = (() => {
-    try {
-      const k = `walkEditorReturnTab:${walk?.id || ''}`;
-      const v = sessionStorage.getItem(k);
-      if (v) sessionStorage.removeItem(k);
-      return v === 'polish' && walk?.clone_of ? v : null;
-    } catch { return null; }
-  })();
   const [activeTab, setActiveTab] = useState(
-    returnTab ? returnTab
-    : isClonedDrivingTour ? 'narrate'
+    isClonedDrivingTour ? 'narrate'
       : isNarrator ? (walk?.route_type === 'driving_audio_tour' ? 'narrate' : 'general')
       : (walk?.id ? 'waypoints' : 'details')
   );
@@ -1432,6 +1421,51 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   ];
   const isFullWidthTab = activeTab === 'preview' || activeTab === 'narrate';
 
+  // "Replace in whole tour" (Claude polish box) changes the texts on the server and sends
+  // back exactly which ones; they go straight into this open copy of the tour, without
+  // marking it unsaved (it now matches what is saved) and without reloading the editor,
+  // so the narrator stays on the same tab and the same stop (Enda, 2026-12-16).
+  const applyServerTextChanges = (changes) => {
+    if (!Array.isArray(changes) || changes.length === 0) return;
+    setForm((prev) => {
+      const next = { ...prev };
+      const waypoints = (prev.waypoints || []).map((wp) => ({ ...wp }));
+      const indexByUid = new Map();
+      (prev.waypoints || []).forEach((wp, i) => indexByUid.set(String(wp?.waypoint_uid || `idx${i}`), i));
+      for (const c of changes) {
+        if (c.kind === 'tour' && c.field) { next[c.field] = c.text; continue; }
+        const i = indexByUid.get(String(c.uid));
+        if (i == null) continue;
+        if (c.kind === 'caption') {
+          const captions = Array.isArray(waypoints[i].image_captions) ? [...waypoints[i].image_captions] : [];
+          captions[c.captionIndex] = c.text;
+          waypoints[i].image_captions = captions;
+        } else if (c.field) {
+          waypoints[i][c.field] = c.text;
+        }
+      }
+      next.waypoints = waypoints;
+      return next;
+    });
+  };
+
+  // The collapsible Claude polish box (Enda, 2026-12-16), shown above the stops on the
+  // Waypoints and Narration & Simulate tabs of a translation clone, and above the tour
+  // texts on the Polish & review tab — so polishing and "Replace in whole tour" are at hand
+  // while working through the stops, without switching tabs.
+  const claudePolishBox = form.clone_of ? (
+    <ClaudePolishBox
+      walk={form}
+      polishRow={polishRow}
+      onRefresh={refreshPolish}
+      onTextsChanged={onTextsChanged}
+      onApplyTextChanges={applyServerTextChanges}
+      isAdmin={!isNarrator}
+      disabled={!!form.finished}
+      hasUnsavedChanges={dirty}
+    />
+  ) : null;
+
   return (
     // Per Enda: the Preview tab (Map Preview) and the Narration & Simulate tab both need
     // the full width of a PC/laptop screen, with no side-margin cap at all — neither is
@@ -2313,6 +2347,12 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
 
         {activeTab === 'waypoints' && (
           <div className="space-y-4">
+            {claudePolishBox}
+            {/* In a clone the list of stops scrolls on its own (Enda, 2026-12-16), so the
+                Claude polish box above stays in view, open or closed, while scrolling
+                through a segment's stops. The master editor is left as it was (its stops
+                are dragged into order, which a separate scroll box would get in the way of). */}
+            <div className={form.clone_of ? 'max-h-[75vh] overflow-y-auto pr-1 rounded-lg' : ''}>
             {form.clone_of && !isDrivingAudioTour ? (
               <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} />
             ) : (
@@ -2354,6 +2394,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 } : undefined}
               />
             )}
+            </div>
             {/* Walk/Hike only: the GPX backup export that used to sit inside the old
                 walk-only waypoint editor — kept here so it isn't lost with that editor. */}
             {!isDrivingAudioTour && !isNarrator && (
@@ -2381,6 +2422,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             polishRow={polishRow}
             onRefresh={refreshPolish}
             onTextsChanged={onTextsChanged}
+            onApplyTextChanges={applyServerTextChanges}
             isAdmin={!isNarrator}
             disabled={!!form.finished}
             hasUnsavedChanges={dirty}
@@ -2430,6 +2472,8 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           // used to have no save mechanism at all — every edit made here only ever
           // lived in this browser tab until you happened to switch to a different tab
           // that had its own Save Route button.
+          <div className="space-y-4">
+          {claudePolishBox}
           <TourSimulator audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
             // Per Enda's follow-up 53 report: this now also accepts an object of
             // several field:value pairs applied together in one rebuild, so
@@ -2471,6 +2515,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             editVersionRef.current += 1;
             setDirty(true);
           }} targetLanguage={form.target_language || ''} onSave={triggerSave} saving={saving} onAutoSave={requestAutoSave} isNarrator={isNarrator} onDepositoryEntry={(entry) => setForm(prev => ({ ...prev, import_files: [...(prev.import_files || []).filter(f => f.segment_id !== entry.segment_id), entry] }))} allWalks={allWalks} />
+          </div>
         )}
 
       </div>

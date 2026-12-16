@@ -607,6 +607,21 @@ function writeWholeTexts(walk: any, items: any[], textByKey: Record<string, stri
   return next;
 }
 
+// The changed texts in a form the editor can apply straight onto its open copy of the
+// tour, so it does not have to reload (Enda, 2026-12-16: the Claude polish box now sits
+// on the stop tabs too, and a reload threw the narrator back to the first stop).
+function textChanges(items: any[], textByKey: Record<string, string>) {
+  return items
+    .filter((it) => it.key in textByKey)
+    .map((it) => ({
+      kind: it.kind,
+      field: it.field || null,
+      uid: it.uid || null,
+      captionIndex: it.kind === 'caption' ? it.captionIndex : null,
+      text: textByKey[it.key],
+    }));
+}
+
 // The patch that is written: only the tour fields and the waypoints.
 function textPatch(next: any) {
   const patch: any = { waypoints: next.waypoints };
@@ -1024,7 +1039,7 @@ export default async function(req) {
         ruleSaved = true;
       }
 
-      return Response.json({ ok: true, changed: chosen.length, ruleSaved, row });
+      return Response.json({ ok: true, changed: chosen.length, ruleSaved, row, changes: textChanges(items, after) });
     }
 
     if (action === 'replace_undo') {
@@ -1047,7 +1062,7 @@ export default async function(req) {
         await base44.asServiceRole.entities.Walk.update(clone.id, textPatch(writeWholeTexts(clone, items, restore)));
       }
       row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, { last_replace: null });
-      return Response.json({ ok: true, restored: Object.keys(restore).length, skipped, row });
+      return Response.json({ ok: true, restored: Object.keys(restore).length, skipped, row, changes: textChanges(items, restore) });
     }
 
     if (action === 'estimate' || action === 'start') {

@@ -85,6 +85,35 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-16 — Collapsible "Claude polish" box above the stops (Enda)
+Why: Enda: the polish controls and "Replace in whole tour" lived only on the Polish &
+review tab, so a narrator had to switch tabs and back while working through the stops —
+"confusing and a waste of time ... I will lose my concentration with this structure and
+miss stuff". He wants it above the waypoints, collapsible, staying open while scrolling.
+- New ClaudePolishBox.jsx: one collapsible box (header "Claude polish" + one-line status,
+  amber warning icon when something needs checking) holding everything that was the top
+  of PolishReviewPanel: status, runs left, Polish again, Mark tour as reviewed, Unlock,
+  Undo last polish, Word round trip (admins), not-polished/protected-term warnings,
+  "Replace in whole tour", the waiting list and the run dialog. Open/closed is kept in
+  localStorage ('claudePolishBoxOpen'), shared by every copy: once opened it stays open
+  across tabs, tours and reloads until closed by hand.
+- Shown in a clone on: the Waypoints tab (above the stops), the Narration & Simulate tab
+  (above the map/script screen), and the Polish & review tab (above the three tour texts,
+  which stay there as they were). PolishReviewPanel now = protected terms + box + texts.
+- Waypoints tab of a clone: the stop list scrolls in its own box (max 75% of the screen
+  height), so the polish box stays in view while scrolling a segment's stops. The
+  master's Waypoints tab is unchanged (stop dragging).
+- Replace no longer reloads the editor: polishTranslation replace_apply/replace_undo now
+  return `changes` (kind/field/uid/captionIndex/text) and WalkEditor.applyServerTextChanges
+  writes them into the open form without marking it unsaved — the narrator stays on the
+  same tab and stop. The earlier one-time "return to Polish tab" note is removed.
+- Checked: build OK; polishTranslation compiles; applyServerTextChanges tested (title,
+  caption, stop without uid, tour field, unknown stop ignored, other fields kept); browser
+  test: box starts closed, opens, stays open after reload, closes and stays closed, stays
+  visible while the 12-stop list scrolls (page itself not scrolled), replace passes the
+  changes to the editor.
+- Redeploy: polishTranslation.
+
 ## 2026-12-16 — Replace in whole tour: match WORDS, ignore punctuation (Enda)
 Cause (found with Enda's Dutch AKZ export of 08:46): he searched "Ontslapenis van de
 Maagd." copied from the AKZ1b title, which ends in a full stop. The search required that
