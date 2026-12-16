@@ -567,18 +567,154 @@ function findWords(find: string) {
   return String(find || '').match(/[\p{L}\p{N}]+/gu) || [];
 }
 
-function termRegex(find: string) {
+// Longer words (Enda, 2026-12-16): "olijfboomgaard" must also find "olijfboomgaarden",
+// the plural, and change it to "olijfgaarden". So the LAST word of the search may carry on
+// for a few more letters (an ending: -en, -s, -e, -er, -eren ...); that ending is kept and
+// put after the new words. Only when that last word has at least 4 letters, and for at
+// most 4 extra letters, so "de" or "van" never drag in every longer word. Such longer
+// words are listed separately in the find results so the narrator can see them (and
+// untick them). Plurals that change the word itself ("stad" -> "steden") are not caught.
+const LONGER_WORD_MIN_LETTERS = 4;
+const LONGER_WORD_MAX_ENDING = 4;
+
+// Every form of the words (Enda, 2026-12-16: "all this should be available to all
+// languages, obviously following any specific language's vocabulary and grammar rules").
+// The "longer word" ending above only works where a language adds an ending; Italian
+// "chiesa -> chiese", Greek, Russian, and Hebrew/Arabic words with "the" or "and" glued to
+// the front are missed. So before searching, Claude lists the other forms of the old words
+// in the tour's language, each paired with the matching form of the new words
+// (lookUpForms). The search then looks for all of them at once; every hit is replaced by
+// its own paired form. A form is { find, replace, base? } — `base` is the words exactly as
+// typed, the only form that also gets the ending allowance.
+type TermForm = { find: string; replace: string; base?: boolean };
+
+function wordsPattern(find: string) {
   const words = findWords(find).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (words.length === 0) return /(?!)/gu; // matches nothing
-  return new RegExp(`(?<![\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
+  return words.length ? words.join('[^\\p{L}\\p{N}]+') : '';
 }
 
-function snippetAround(text: string, find: string) {
-  const m = termRegex(find).exec(text);
+// The base form plus any other forms that are usable (strings, at least one letter, no
+// duplicates of the base), at most 40.
+function cleanForms(find: string, replaceWith: string, extra: any): TermForm[] {
+  const forms: TermForm[] = [{ find, replace: replaceWith, base: true }];
+  const seen = new Set<string>([findWords(find).join(' ').toLowerCase()]);
+  for (const f of Array.isArray(extra) ? extra : []) {
+    const ff = String(f?.find || '').trim();
+    const rr = String(f?.replace || '').trim();
+    const key = findWords(ff).join(' ').toLowerCase();
+    if (!ff || !rr || !key || seen.has(key)) continue;
+    seen.add(key);
+    forms.push({ find: ff, replace: rr });
+    if (forms.length >= 41) break;
+  }
+  return forms;
+}
+
+// One regular expression for all forms: whole words, any spaces/punctuation between the
+// words, case ignored. Longer forms are tried first. Named groups say which form matched
+// (f0, f1 …) and, for the base form, the kept ending (e0).
+function formsRegex(forms: TermForm[]) {
+  const parts = forms
+    .map((f, i) => ({ i, f, p: wordsPattern(f.find) }))
+    .filter((x) => x.p)
+    .sort((a, b) => b.f.find.length - a.f.find.length)
+    .map(({ i, f, p }) => {
+      const words = findWords(f.find);
+      const ending = f.base && words[words.length - 1].length >= LONGER_WORD_MIN_LETTERS
+        ? `(?<e${i}>[\\p{L}\\p{N}]{0,${LONGER_WORD_MAX_ENDING}})`
+        : '';
+      return `(?<f${i}>${p})${ending}`;
+    });
+  if (parts.length === 0) return /(?!)/gu; // matches nothing
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+}
+
+// Which form a match is, and its kept ending.
+function whichForm(groups: Record<string, string | undefined>, forms: TermForm[]) {
+  for (let i = 0; i < forms.length; i++) {
+    if (groups[`f${i}`] !== undefined) return { i, ending: groups[`e${i}`] || '' };
+  }
+  return { i: 0, ending: '' };
+}
+
+// A capital at the start of the match is kept ("Olijfboomgaard" at the start of a sentence
+// -> "Olijfgaard"); new words that start with a capital keep it anyway.
+function withCapitalOf(matched: string, replaceWith: string) {
+  const first = matched.charAt(0);
+  if (first && first !== first.toLowerCase() && replaceWith.charAt(0) === replaceWith.charAt(0).toLowerCase()) {
+    return replaceWith.charAt(0).toUpperCase() + replaceWith.slice(1);
+  }
+  return replaceWith;
+}
+
+function countMatches(text: string, forms: TermForm[]) {
+  return (text.match(formsRegex(forms)) || []).length;
+}
+
+// Replaces every match by its own form's new words, keeping a longer word's ending.
+function replaceForms(text: string, forms: TermForm[]) {
+  return text.replace(formsRegex(forms), (...args: any[]) => {
+    const m = String(args[0]);
+    const groups = args[args.length - 1] || {};
+    const { i, ending } = whichForm(groups, forms);
+    return withCapitalOf(m, forms[i].replace) + ending;
+  });
+}
+
+// What was found in one text besides the words exactly as typed: longer words (base form
+// with an ending) and other forms (from the language look-up), each with what it becomes.
+function otherFormsIn(text: string, forms: TermForm[]) {
+  const longer = new Set<string>();
+  const other = new Map<string, string>();
+  for (const m of text.matchAll(formsRegex(forms))) {
+    const { i, ending } = whichForm((m as any).groups || {}, forms);
+    if (forms[i].base) {
+      if (ending) {
+        const words = m[0].match(/[\p{L}\p{N}]+/gu) || [];
+        longer.add(words[words.length - 1]);
+      }
+    } else if (!other.has(m[0])) {
+      other.set(m[0], withCapitalOf(m[0], forms[i].replace));
+    }
+  }
+  return {
+    longer: Array.from(longer),
+    other: Array.from(other, ([found, to]) => ({ found, to })),
+  };
+}
+
+function snippetAround(text: string, forms: TermForm[]) {
+  const m = formsRegex(forms).exec(text);
   if (!m) return text.slice(0, 80);
   const start = Math.max(0, m.index - 40);
   const end = Math.min(text.length, m.index + m[0].length + 40);
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
+// Asks Claude for the other forms of the old words in the tour's language, each with the
+// matching form of the new words. About one cent, on the workspace's own key (the same
+// key and model as the polish). If it cannot be asked, the search simply runs on the words
+// as typed and the narrator is told so.
+async function lookUpForms(language: string, find: string, replaceWith: string, model: string) {
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) return { forms: [], note: 'Other forms (plurals and so on) could not be looked up: no Anthropic key is saved.' };
+  const prompt = `A narrator is correcting a ${language} translation of a tour text. Everywhere in the tour, they want to replace the ${language} words "${find}" with "${replaceWith}".
+
+List the OTHER forms in which "${find}" can appear in ordinary ${language} running text, each with the matching form of "${replaceWith}" (same number, case, gender agreement and article), so both can be swapped one for one:
+- plural and singular, every grammatical case the language has, definite and indefinite forms;
+- forms with a prefix that is written joined to the word in this language (for example a joined article, "and", "in", "to", "of" — as in Hebrew or Arabic);
+- for several words, the forms of the whole group together, as they would really be written;
+- if the new words have a different grammatical gender from the old ones, ALSO list the forms together with the article or adjective directly in front of them, in every case, so that word changes too (for example Greek "η εκκλησία" -> "το παρεκκλήσι").
+Rules: only real, correct ${language} forms of exactly these words; no compounds, no other words, no spelling variants that are mistakes; do not repeat "${find}" itself; at most 30 forms. If the words do not change in this language, return an empty list.
+
+Reply as {"forms":[{"find":"<form of the old words>","replace":"<matching form of the new words>"}]}`;
+  try {
+    const { parsed } = await callClaudeJson(prompt, apiKey, model || DEFAULT_POLISH_MODEL);
+    return { forms: Array.isArray(parsed?.forms) ? parsed.forms : [], note: '' };
+  } catch (err) {
+    console.error('lookUpForms failed:', err);
+    return { forms: [], note: 'Other forms (plurals and so on) could not be looked up this time, so only the words as typed (and longer words) were searched.' };
+  }
 }
 
 // Writes the given new texts (key -> text) onto a copy of the clone. Unlike writeResults
@@ -953,26 +1089,45 @@ export default async function(req) {
       if (actor.kind === 'narrator' && clone.finished === true) {
         throw new UserFacingError('This translation has been handed to the Admin, so it cannot be changed any more.');
       }
+      const replaceWith = String(body?.replace ?? '').trim();
+      if (!replaceWith) throw new UserFacingError('Type the new words to put in.');
       const items = collectTexts(clone, master);
-      const rx = termRegex(find);
+
+      // Find: Claude lists the other forms first. Apply: the forms the narrator was shown
+      // come back from the screen, so exactly what was shown is what is changed.
+      let forms: TermForm[];
+      let formsNote = '';
+      if (action === 'replace_find') {
+        const looked = await lookUpForms(language, find, replaceWith, instruction?.model || '');
+        forms = cleanForms(find, replaceWith, looked.forms);
+        formsNote = looked.note;
+      } else {
+        forms = cleanForms(find, replaceWith, (Array.isArray(body?.forms) ? body.forms : []).filter((f: any) => !f?.base));
+      }
+
       const matches = items
-        .map((it) => ({ it, count: (String(it.current).match(rx) || []).length }))
+        .map((it) => ({ it, count: countMatches(String(it.current), forms) }))
         .filter((m) => m.count > 0);
 
       if (action === 'replace_find') {
         return Response.json({
           ok: true,
-          matches: matches.map(({ it, count }) => ({
-            key: it.key,
-            label: it.label,
-            count,
-            snippet: snippetAround(String(it.current), find),
-          })),
+          forms,
+          formsNote,
+          matches: matches.map(({ it, count }) => {
+            const found = otherFormsIn(String(it.current), forms);
+            return {
+              key: it.key,
+              label: it.label,
+              count,
+              longer: found.longer,
+              other: found.other,
+              snippet: snippetAround(String(it.current), forms),
+            };
+          }),
         });
       }
 
-      const replaceWith = String(body?.replace ?? '');
-      if (!replaceWith.trim()) throw new UserFacingError('Type the new words to put in.');
       const keys = new Set<string>(Array.isArray(body?.keys) ? body.keys.map(String) : []);
       const chosen = matches.filter((m) => keys.has(m.it.key));
       if (chosen.length === 0) throw new UserFacingError('Nothing is ticked, so nothing was changed.');
@@ -981,7 +1136,7 @@ export default async function(req) {
       const after: Record<string, string> = {};
       for (const { it } of chosen) {
         before[it.key] = String(it.current);
-        after[it.key] = String(it.current).replace(termRegex(find), () => replaceWith);
+        after[it.key] = replaceForms(String(it.current), forms);
       }
       const next = writeWholeTexts(clone, items, after);
 

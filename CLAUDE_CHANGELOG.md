@@ -85,6 +85,49 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-16 — Replace in whole tour: every form, in every tour language (Enda)
+Why: Enda: "all this ... should be available to all languages, obviously following any
+specific language's vocabulary and grammar rules". The ending allowance (entry below) only
+helps languages that ADD endings; it misses Italian chiesa/chiese, Greek and Russian case
+endings, Hebrew/Arabic joined prefixes (ה, ו, ال …), Romance vowel changes.
+- polishTranslation replace_find: first asks Claude (lookUpForms: workspace
+  ANTHROPIC_API_KEY, the language's polish model, ~1 cent) for the other forms of the old
+  words in the tour's language, each paired with the matching form of the new words
+  (plural, cases, definite forms, joined prefixes; with article/adjective when the gender
+  changes). cleanForms keeps usable pairs (max 40 incl. the base, no duplicates/empties).
+- formsRegex: one pattern for all forms (whole words, longest first, named groups say which
+  form matched); only the base form keeps the 0-4 letter ending allowance. replaceForms puts
+  each hit's own paired form in (capital kept); otherFormsIn reports per text the longer
+  words and the other forms found ("found -> becomes").
+- replace_find returns `forms` and `formsNote` (shown if the look-up could not run: then only
+  the words as typed + longer words are searched). replace_apply takes the `forms` the
+  screen was shown back, so what was shown is exactly what is changed (no second look-up).
+- TourReplaceBox: Find needs both boxes filled (the new words' forms depend on them);
+  changing either box clears the results; amber "Other form: chiese → cappelle — check this
+  one" lines (ticked, like longer words); "Also searched for: …" line; preview uses the forms.
+- Tested offline with hand-made form lists: Italian (chiesa/chiese/la chiesa), Dutch
+  (olijfboomgaard/-en/-s), Hebrew (הכנסייה, והכנסייה, כנסיות), Greek (εκκλησία/-ες/-ας), junk
+  and duplicate forms, 40-form cap; browser test of the box. The live Claude look-up itself
+  could not be called from the test machine (no key there) — it uses the same call as the
+  polish; the "Also searched for" line shows on the first real search whether it worked.
+- Redeploy: polishTranslation.
+
+## 2026-12-16 — Replace in whole tour: longer forms (plurals) found too (Enda)
+Why: "olijfboomgaard" -> "olijfgaard" missed "olijfboomgaarden" (whole-word matching since
+this morning). Enda: flag plurals too; narrator can untick; ticked by default.
+- termRegex (server + TourReplaceBox preview): the LAST word of the search may carry on for
+  0-4 more letters, only if that word has >= 4 letters (so "de"/"van" never match "den",
+  "vanaf"). The ending is kept after the new words: olijfboomgaarden -> olijfgaarden.
+- replace_find returns `longer` (the longer words found per text); the box shows an amber
+  "Longer word: … — check this one" line. Lines stay ticked (Enda's choice).
+- A capital at the start of a match is kept ("Olijfboomgaard." at a sentence start ->
+  "Olijfgaard."); new words that start with a capital keep it.
+- Not caught: plurals that change the word itself (stad -> steden).
+- Tested: olijfboomgaard/-en/-s, capital at sentence start, "olijfboomgaardenpad" (ending too
+  long, left alone), "de" (no longer forms), "kerk" -> flags kerken/kerkhof, "foto's",
+  "$" in new words, multi-word search with full stop; browser check of the label + preview.
+- Redeploy: polishTranslation.
+
 ## 2026-12-16 — Collapsible "Claude polish" box above the stops (Enda)
 Why: Enda: the polish controls and "Replace in whole tour" lived only on the Polish &
 review tab, so a narrator had to switch tabs and back while working through the stops —

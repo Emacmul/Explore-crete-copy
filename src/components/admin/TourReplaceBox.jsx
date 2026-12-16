@@ -28,16 +28,51 @@ function findWords(find) {
   return String(find || '').match(/[\p{L}\p{N}]+/gu) || [];
 }
 
-function termRegex(find) {
-  const words = findWords(find);
-  if (words.length === 0) return null;
-  return new RegExp(`(?<![\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
+// The forms to look for (Enda, 2026-12-16, "all languages"): the words as typed (base)
+// plus the other forms Claude listed for the tour's language (plural, cases, joined
+// articles …), each with its own new form. Built exactly like the server's formsRegex in
+// polishTranslation: whole words, longest form first, and only the base form may carry
+// on for up to 4 more letters (an ending, kept: "olijfboomgaarden" -> "olijfgaarden") when
+// its last word has at least 4 letters.
+function wordsPattern(find) {
+  const words = findWords(find).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return words.length ? words.join('[^\\p{L}\\p{N}]+') : '';
 }
 
-function previewAfter(snippet, find, replaceWith) {
-  const rx = termRegex(find);
+function formsRegex(forms) {
+  const parts = forms
+    .map((f, i) => ({ i, f, p: wordsPattern(f.find) }))
+    .filter((x) => x.p)
+    .sort((a, b) => b.f.find.length - a.f.find.length)
+    .map(({ i, f, p }) => {
+      const words = findWords(f.find);
+      const ending = f.base && words[words.length - 1].length >= 4 ? `(?<e${i}>[\\p{L}\\p{N}]{0,4})` : '';
+      return `(?<f${i}>${p})${ending}`;
+    });
+  if (parts.length === 0) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+}
+
+// A capital at the start of the match is kept, as on the server.
+function withCapitalOf(matched, replaceWith) {
+  const first = matched.charAt(0);
+  if (first && first !== first.toLowerCase() && replaceWith.charAt(0) === replaceWith.charAt(0).toLowerCase()) {
+    return replaceWith.charAt(0).toUpperCase() + replaceWith.slice(1);
+  }
+  return replaceWith;
+}
+
+function previewAfter(snippet, forms) {
+  const rx = formsRegex(forms);
   if (!rx) return snippet;
-  return snippet.replace(rx, () => replaceWith);
+  return snippet.replace(rx, (...args) => {
+    const m = String(args[0]);
+    const groups = args[args.length - 1] || {};
+    for (let i = 0; i < forms.length; i++) {
+      if (groups[`f${i}`] !== undefined) return withCapitalOf(m, forms[i].replace) + (groups[`e${i}`] || '');
+    }
+    return m;
+  });
 }
 
 export default function TourReplaceBox({ walk, polishRow, disabled = false, hasUnsavedChanges = false, onChanged, onApplied }) {
@@ -45,6 +80,10 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
   const [find, setFind] = useState('');
   const [replaceWith, setReplaceWith] = useState('');
   const [matches, setMatches] = useState(null); // null = not searched yet
+  // The forms the server searched for (words as typed + Claude's other forms), sent back
+  // with Replace so exactly what was shown is what gets changed.
+  const [forms, setForms] = useState([]);
+  const [formsNote, setFormsNote] = useState('');
   const [ticked, setTicked] = useState(new Set());
   const [saveRule, setSaveRule] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -57,8 +96,10 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
   const search = async () => {
     setBusy(true); setError(''); setMessage('');
     try {
-      const res = await polishCall('replace_find', { walkId: walk.id, find });
+      const res = await polishCall('replace_find', { walkId: walk.id, find, replace: replaceWith });
       const list = res.matches || [];
+      setForms(Array.isArray(res.forms) ? res.forms : []);
+      setFormsNote(res.formsNote || '');
       setMatches(list);
       setTicked(new Set(list.map((m) => m.key)));
     } catch (err) {
@@ -70,7 +111,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
     setBusy(true); setError(''); setMessage('');
     try {
       const res = await polishCall('replace_apply', {
-        walkId: walk.id, find, replace: replaceWith, keys: Array.from(ticked), saveRule,
+        walkId: walk.id, find, replace: replaceWith, keys: Array.from(ticked), saveRule, forms,
       });
       toast({
         title: 'Replaced in the whole tour',
@@ -114,6 +155,8 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
         <p className="text-xs text-slate-400 mt-1">
           Change a word or name everywhere in this tour at once: stop titles, narration, descriptions and captions.
           Only the words count: capitals, spaces and punctuation like full stops are ignored.
+          Other forms are found too, in this tour's language: plurals, cases, words with a joined
+          article (olijfboomgaard → olijfboomgaarden → olijfgaarden). Fill in both boxes, then Find.
         </p>
       </div>
 
@@ -136,7 +179,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
           <label className="text-xs text-slate-400 block mb-1">New words</label>
           <Input
             value={replaceWith}
-            onChange={(e) => setReplaceWith(e.target.value)}
+            onChange={(e) => { setReplaceWith(e.target.value); setMatches(null); }}
             placeholder="e.g. Maria-Hemelvaart"
             disabled={blocked || busy}
             className="bg-slate-700 border-slate-500 text-white h-9 text-sm"
@@ -148,7 +191,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
         <Button
           size="sm"
           onClick={search}
-          disabled={blocked || busy || findWords(find).join('').length < 2}
+          disabled={blocked || busy || findWords(find).join('').length < 2 || !replaceWith.trim()}
           className="bg-sky-600 hover:bg-sky-700 text-white gap-2"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Find everywhere
@@ -166,8 +209,16 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
         )}
       </div>
 
+      {/* Which forms were searched for, so nothing is a mystery (2026-12-16). */}
+      {matches && forms.length > 1 && (
+        <p className="text-xs text-slate-400">
+          Also searched for: {forms.filter((f) => !f.base).map((f) => `${f.find} → ${f.replace}`).join(' · ')}
+        </p>
+      )}
+      {matches && formsNote && <p className="text-xs text-amber-300">{formsNote}</p>}
+
       {matches && matches.length === 0 && (
-        <p className="text-xs text-slate-400">“{find}” does not appear anywhere in this tour.</p>
+        <p className="text-xs text-slate-400">“{find}” does not appear anywhere in this tour, in any form.</p>
       )}
 
       {matches && matches.length > 0 && (
@@ -188,9 +239,19 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
                   <span className="block text-slate-200 font-medium">
                     {m.label}{m.count > 1 ? ` — ${m.count} times` : ''}
                   </span>
+                  {Array.isArray(m.longer) && m.longer.length > 0 && (
+                    <span className="block text-amber-300">
+                      Longer word: {m.longer.join(', ')} — check this one
+                    </span>
+                  )}
+                  {Array.isArray(m.other) && m.other.length > 0 && (
+                    <span className="block text-amber-300">
+                      Other form: {m.other.map((o) => `${o.found} → ${o.to}`).join(', ')} — check this one
+                    </span>
+                  )}
                   <span className="block text-slate-400 break-words">Now: {m.snippet}</span>
                   {replaceWith.trim() && (
-                    <span className="block text-emerald-300 break-words">After: {previewAfter(m.snippet, find, replaceWith)}</span>
+                    <span className="block text-emerald-300 break-words">After: {previewAfter(m.snippet, forms)}</span>
                   )}
                 </span>
               </label>
