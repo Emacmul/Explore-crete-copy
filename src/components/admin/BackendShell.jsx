@@ -575,6 +575,11 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // After a successful text import (or an undo), the stored tour is the truth — pull it
   // back into the editor rather than leaving the texts that were just replaced on screen.
   // A plain export also comes back with the waypoint IDs it has just assigned.
+  // Bumped after the server has changed a tour's texts (Word import undo, "Replace in
+  // whole tour"), so the editor reopens with the new texts. The tour's own updated_date
+  // already did this for an Admin, but a narrator's copy of the tour carries no
+  // updated_date, so their editor kept showing the old words (2026-12-16).
+  const [editorReloads, setEditorReloads] = useState(0);
   const handleTourTextsChanged = async (updated) => {
     if (updated?.waypoints) {
       setEditingWalk((w) => (w ? { ...w, waypoints: updated.waypoints } : w));
@@ -584,6 +589,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     const list = data.walks || [];
     setWalks(list);
     setEditingWalk((w) => (w ? (list.find((x) => x.id === w.id) || null) : null));
+    setEditorReloads((n) => n + 1);
   };
 
   // Ticking "finished" on a clone sends it to admins for review (and back, if unticked).
@@ -1109,7 +1115,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         {editingWalk !== null ? (
           <>
             <WalkEditor
-              key={`${editingWalk.id}:${editingWalk.updated_date || ''}`}
+              key={`${editingWalk.id}:${editingWalk.updated_date || ''}:${editorReloads}`}
               walk={editingWalk}
               onSave={handleSave}
               onCancel={() => { setEditingWalk(null); setFocusWaypointIndex(null); }}

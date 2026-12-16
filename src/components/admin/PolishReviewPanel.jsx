@@ -5,6 +5,7 @@ import PolishTextField from './PolishTextField';
 import PolishRunDialog from './PolishRunDialog';
 import TourTextTools from './TourTextTools';
 import ProtectedTermsBar from './ProtectedTermsBar';
+import TourReplaceBox from './TourReplaceBox';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
 import { polishModelLabel } from '@/lib/polishModels';
@@ -28,7 +29,16 @@ const TOUR_TEXTS = [
   { field: 'speed_hint_text', label: 'Speed message', rows: 3 },
 ];
 
-export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, onTextsChanged, isAdmin = false, disabled = false }) {
+// A narrator may polish the whole tour twice (Enda, 2026-12-16) — the server enforces it
+// (polishTranslation NARRATOR_FULL_RUN_LIMIT); this only shows it. Rows from before the
+// counter existed count as one run, exactly as the server counts them.
+const NARRATOR_FULL_RUN_LIMIT = 2;
+function fullRunsUsed(row) {
+  if (row && Number.isFinite(Number(row.full_runs))) return Number(row.full_runs);
+  return row && Object.keys(row.polished || {}).length + (row.stops || []).length > 0 ? 1 : 0;
+}
+
+export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, onTextsChanged, isAdmin = false, disabled = false, hasUnsavedChanges = false }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // The Polish Settings switch (2026-12-13). While it is off the polish controls are hidden
@@ -43,6 +53,9 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
   const hasPrevious = Object.keys(row?.previous || {}).length > 0;
   const notPolished = (row?.stops || []).filter((s) => s.not_polished);
   const flagged = (row?.stops || []).filter((s) => s.needs_review);
+  const runsUsed = fullRunsUsed(row);
+  const runsLeft = Math.max(0, NARRATOR_FULL_RUN_LIMIT - runsUsed);
+  const narratorOutOfRuns = !isAdmin && runsLeft === 0 && !(running || paused);
 
   const markReviewed = async () => {
     setBusy(true);
@@ -89,6 +102,18 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
                   the job row, so an older polish can never be mistaken for a newer one. */}
               {row?.model ? ` · Claude ${polishModelLabel(row.model)}` : ''}
             </p>
+            {polishEnabled && !isAdmin && (
+              <p className={`text-xs mt-1 ${narratorOutOfRuns ? 'text-amber-300' : 'text-slate-400'}`}>
+                {narratorOutOfRuns
+                  ? `The whole tour has been polished ${NARRATOR_FULL_RUN_LIMIT} times — that is the limit. Ask the Admin if it needs another polish.`
+                  : `Whole-tour polishes left: ${runsLeft} of ${NARRATOR_FULL_RUN_LIMIT}.`}
+              </p>
+            )}
+            {polishEnabled && isAdmin && (
+              <p className="text-xs text-slate-500 mt-1">
+                Whole-tour polishes so far: {runsUsed} (narrators may start {NARRATOR_FULL_RUN_LIMIT}; no limit for an Admin).
+              </p>
+            )}
             {row?.pending?.length > 0 && (
               <p className="text-xs text-amber-300 mt-1">
                 {row.pending.length} text{row.pending.length === 1 ? '' : 's'} still waiting — carry on where it stopped.
@@ -106,7 +131,7 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
               <Button
                 size="sm"
                 onClick={() => setDialogOpen(true)}
-                disabled={busy || disabled || reviewed || walk.finished}
+                disabled={busy || disabled || reviewed || walk.finished || narratorOutOfRuns}
                 className="bg-purple-600 hover:bg-purple-700 gap-2"
               >
                 {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
@@ -190,6 +215,16 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
           </div>
         )}
       </div>
+
+      {/* Change a term everywhere in the tour at once (Enda, 2026-12-16). Narrators and
+          admins both; reloads the tour afterwards so every tab shows the new words. */}
+      <TourReplaceBox
+        walk={walk}
+        polishRow={row}
+        disabled={disabled || !!walk.finished}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onChanged={async () => { await onRefresh(); if (onTextsChanged) await onTextsChanged(); }}
+      />
 
       <div className="space-y-3">
         {TOUR_TEXTS.filter((t) => String(walk?.[t.field] || '').trim()).map((t) => (

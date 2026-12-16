@@ -9,7 +9,7 @@ import { fetchTranslationProtectedWords } from '../../shared/termProtection.ts';
 import { splitTitleCode, codePrefixFor, titleWithCode, repairTitleCodes } from '../../shared/titleCodes.ts';
 // The protected-term lock (Enda, 2026-12-15) — the same mechanical comparison the save paths
 // use, applied to what the polish itself is about to write.
-import { violationsForText, loadUnlockedTerms, findUnprotectedNames } from '../../shared/protectedTermGuard.ts';
+import { violationsForText, loadUnlockedTerms, findUnprotectedNames, violationsForPairs, describeViolations } from '../../shared/protectedTermGuard.ts';
 // Every narration language, so "every language has its own Language notes" can be made true
 // for the ones that have no row yet.
 import { SUPPORTED_TOUR_LANGUAGES } from '../../shared/publishedTours.ts';
@@ -535,6 +535,73 @@ function writeResults(walk: any, done: any[]) {
   return { walk: next, written, skipped };
 }
 
+// --- whole-tour run limit (Enda, 2026-12-16) ----------------------------------------
+// A narrator may polish the WHOLE tour (every text, e.g. all 133 of AKZ) at most twice.
+// Every whole-tour run counts, whoever started it — the automatic polish after "Clone and
+// translate" included. Admins are never limited. Polishing one stop is not a run.
+const NARRATOR_FULL_RUN_LIMIT = 2;
+
+// How many whole-tour runs this tour has had. Rows from before the counter existed hold
+// polished text but no count: they have had at least one run, so they count as one.
+function fullRunsUsed(row: any) {
+  if (row && Number.isFinite(Number(row.full_runs))) return Number(row.full_runs);
+  return row && Object.keys(row.polished || {}).length + (row.stops || []).length > 0 ? 1 : 0;
+}
+
+// --- replace a term in the whole tour (Enda, 2026-12-16) ----------------------------
+// "When a narrator makes the change in one place, the system should find that same term
+// and change it everywhere, rather than expecting manual change one by one, with the
+// serious risk of overlooking it somewhere." The narrator types the old and the new words;
+// 'replace_find' lists every text that has them (titles, narration, descriptions,
+// captions, the tour texts — the same list the polish works on), and 'replace_apply'
+// changes only the texts the narrator left ticked. Matching ignores upper/lower case.
+// 'replace_undo' puts the last replace back. Server-side, so a stop title (which a
+// narrator's own save cannot write) is changed too, exactly as the polish changes it.
+function termRegex(find: string) {
+  return new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+}
+
+function snippetAround(text: string, find: string) {
+  const at = text.toLowerCase().indexOf(find.toLowerCase());
+  if (at < 0) return text.slice(0, 80);
+  const start = Math.max(0, at - 40);
+  const end = Math.min(text.length, at + find.length + 40);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
+// Writes the given new texts (key -> text) onto a copy of the clone. Unlike writeResults
+// it writes the WHOLE stored text as given (a stop title keeps its code, because the
+// replace never takes it off).
+function writeWholeTexts(walk: any, items: any[], textByKey: Record<string, string>) {
+  const next: any = { ...walk };
+  const waypoints = (walk.waypoints || []).map((wp: any) => ({ ...wp }));
+  const indexByUid = new Map<string, number>();
+  (walk.waypoints || []).forEach((wp: any, i: number) => indexByUid.set(stopUid(wp, i), i));
+  for (const item of items) {
+    if (!(item.key in textByKey)) continue;
+    const text = textByKey[item.key];
+    if (item.kind === 'tour') { next[item.field] = text; continue; }
+    const i = indexByUid.get(item.uid);
+    if (i == null) continue;
+    if (item.kind === 'caption') {
+      const captions = Array.isArray(waypoints[i].image_captions) ? [...waypoints[i].image_captions] : [];
+      captions[item.captionIndex] = text;
+      waypoints[i].image_captions = captions;
+    } else {
+      waypoints[i][item.field] = text;
+    }
+  }
+  next.waypoints = waypoints;
+  return next;
+}
+
+// The patch that is written: only the tour fields and the waypoints.
+function textPatch(next: any) {
+  const patch: any = { waypoints: next.waypoints };
+  for (const f of TOUR_FIELDS) if (f in next) patch[f] = next[f];
+  return patch;
+}
+
 // --- actions ----------------------------------------------------------------------
 
 export default async function(req) {
@@ -852,6 +919,125 @@ export default async function(req) {
     }
 
     // --- estimate -------------------------------------------------------------------
+    // --- replace a term in the whole tour -------------------------------------------
+    if (action === 'replace_find' || action === 'replace_apply') {
+      const find = String(body?.find || '');
+      if (find.trim().length < 2) throw new UserFacingError('Type at least two letters to look for.');
+      if (actor.kind === 'narrator' && clone.finished === true) {
+        throw new UserFacingError('This translation has been handed to the Admin, so it cannot be changed any more.');
+      }
+      const items = collectTexts(clone, master);
+      const rx = termRegex(find);
+      const matches = items
+        .map((it) => ({ it, count: (String(it.current).match(rx) || []).length }))
+        .filter((m) => m.count > 0);
+
+      if (action === 'replace_find') {
+        return Response.json({
+          ok: true,
+          matches: matches.map(({ it, count }) => ({
+            key: it.key,
+            label: it.label,
+            count,
+            snippet: snippetAround(String(it.current), find),
+          })),
+        });
+      }
+
+      const replaceWith = String(body?.replace ?? '');
+      if (!replaceWith.trim()) throw new UserFacingError('Type the new words to put in.');
+      const keys = new Set<string>(Array.isArray(body?.keys) ? body.keys.map(String) : []);
+      const chosen = matches.filter((m) => keys.has(m.it.key));
+      if (chosen.length === 0) throw new UserFacingError('Nothing is ticked, so nothing was changed.');
+
+      const before: Record<string, string> = {};
+      const after: Record<string, string> = {};
+      for (const { it } of chosen) {
+        before[it.key] = String(it.current);
+        after[it.key] = String(it.current).replace(termRegex(find), () => replaceWith);
+      }
+      const next = writeWholeTexts(clone, items, after);
+
+      // The same protected-word lock every save, import and polish obeys.
+      const words = await fetchTranslationProtectedWords(base44).catch(() => null);
+      if (words && words.length > 0) {
+        const unlocked = await loadUnlockedTerms(base44, clone.id);
+        const pairs = chosen.map(({ it }) => ({ label: it.label, source: String(it.source || ''), target: after[it.key] }));
+        const violations = violationsForPairs(pairs, words, unlocked);
+        if (violations.length > 0) {
+          throw new UserFacingError(`Nothing was changed: this would break a protected word. ${describeViolations(violations)}`);
+        }
+      }
+
+      await base44.asServiceRole.entities.Walk.update(clone.id, textPatch(next));
+
+      // Kept on the polish row so the last replace can be undone.
+      const record = {
+        at: new Date().toISOString(),
+        find,
+        replace: replaceWith,
+        before,
+        after,
+        by: actor.kind === 'narrator' ? String(actor.email || '') : 'admin',
+      };
+      if (row) {
+        row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, { last_replace: record });
+      } else {
+        row = await base44.asServiceRole.entities.TranslationPolish.create({
+          walk_id: clone.id, language, status: 'idle', stops: [], glossary: [], pending: [], last_replace: record,
+        });
+      }
+
+      // Optional: remember it as a language rule, so every later polish of this language
+      // uses the new words too.
+      let ruleSaved = false;
+      if (body?.saveRule === true) {
+        const rule = `Use "${replaceWith.trim()}", never "${find.trim()}".`;
+        const existing = await base44.asServiceRole.entities.LanguageRule.filter({ language, status: 'active' });
+        const list = Array.isArray(existing) ? existing : (existing?.items || []);
+        if (!list.some((r: any) => String(r.rule || '').trim().toLowerCase() === rule.toLowerCase())) {
+          await base44.asServiceRole.entities.LanguageRule.create({
+            language,
+            rule,
+            status: 'active',
+            source: 'learned',
+            source_tour_id: clone.id,
+            source_tour_code: String(clone.code || ''),
+            source_stop: '',
+            narrator_email: actor.kind === 'narrator' ? String(actor.email || '') : '',
+            learned_at: record.at,
+            description: 'Saved from "Replace in whole tour".',
+          });
+        }
+        ruleSaved = true;
+      }
+
+      return Response.json({ ok: true, changed: chosen.length, ruleSaved, row });
+    }
+
+    if (action === 'replace_undo') {
+      const last = row?.last_replace;
+      if (!last?.before) throw new UserFacingError('There is no replace to undo.');
+      if (actor.kind === 'narrator' && clone.finished === true) {
+        throw new UserFacingError('This translation has been handed to the Admin, so it cannot be changed any more.');
+      }
+      const items = collectTexts(clone, master);
+      // Only texts that still read exactly as the replace left them are put back, so a
+      // later hand edit is never thrown away.
+      const restore: Record<string, string> = {};
+      let skipped = 0;
+      for (const it of items) {
+        if (!(it.key in last.before)) continue;
+        if (String(it.current) === String(last.after?.[it.key])) restore[it.key] = String(last.before[it.key]);
+        else skipped += 1;
+      }
+      if (Object.keys(restore).length > 0) {
+        await base44.asServiceRole.entities.Walk.update(clone.id, textPatch(writeWholeTexts(clone, items, restore)));
+      }
+      row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, { last_replace: null });
+      return Response.json({ ok: true, restored: Object.keys(restore).length, skipped, row });
+    }
+
     if (action === 'estimate' || action === 'start') {
       // Refused before the job is created, so a switched-off polish spends nothing even if
       // a button or an old page still offers it. 'estimate' is allowed through: it only
@@ -870,6 +1056,10 @@ export default async function(req) {
       }
 
       const scope = String(body?.scope || 'all');
+      const wholeTour = !scope.startsWith('stop:');
+      if (wholeTour && actor.kind === 'narrator' && fullRunsUsed(row) >= NARRATOR_FULL_RUN_LIMIT) {
+        throw new UserFacingError(`This whole tour has already been polished ${NARRATOR_FULL_RUN_LIMIT} times, which is the limit. Please ask the Admin if it really needs another polish.`);
+      }
       const includeKeys = new Set<string>(Array.isArray(body?.includeKeys) ? body.includeKeys.map(String) : []);
       const allItems = collectTexts(clone, master);
 
@@ -979,6 +1169,14 @@ export default async function(req) {
       nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';
       nextRow.skipped_human_edits = [...humanEdited, ...reviewedSkipped];
       nextRow.last_error = '';
+      if (wholeTour) {
+        // A whole-tour run starts with an EMPTY word list (Enda, 2026-12-16). The list kept
+        // from the previous run told Claude "use exactly these translations again", so a
+        // wrong term from the first run (e.g. "Ontslapenis van de Maagd") was repeated on
+        // every re-polish and a new language rule could never win against it.
+        nextRow.glossary = [];
+        nextRow.full_runs = fullRunsUsed(row) + 1;
+      }
 
       const saved = row
         ? await base44.asServiceRole.entities.TranslationPolish.update(row.id, nextRow)

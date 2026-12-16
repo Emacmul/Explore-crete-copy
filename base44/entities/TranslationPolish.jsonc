@@ -114,6 +114,22 @@
       "format": "date-time",
       "description": "When the tour was marked as reviewed."
     },
+    "full_runs": {
+      "type": "number",
+      "description": "How many times the WHOLE tour has been polished (Enda, 2026-12-16). A narrator may start a whole-tour polish only while this is below 2; admins are never limited. Polishing a single stop does not count."
+    },
+    "last_replace": {
+      "type": "object",
+      "description": "The last 'Replace in whole tour' (Enda, 2026-12-16): the words looked for and put in, who did it and when, and every changed text before and after, so it can be undone.",
+      "properties": {
+        "at": { "type": "string" },
+        "find": { "type": "string" },
+        "replace": { "type": "string" },
+        "by": { "type": "string" },
+        "before": { "type": "object", "description": "Text key -> the text before the replace." },
+        "after": { "type": "object", "description": "Text key -> the text the replace wrote." }
+      }
+    },
     "glossary": {
       "type": "array",
       "description": "Terminology already settled by earlier batches of this tour (source term \u2192 the translation the polish used), fed back into every later batch so the vocabulary, tone and form of address stay consistent across the whole tour.",

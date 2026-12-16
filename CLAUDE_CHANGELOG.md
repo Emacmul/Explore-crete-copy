@@ -85,6 +85,38 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-16 — Polish: fresh word list, 2-run limit for narrators, "Replace in whole tour" (Enda)
+Why: Enda re-polished the Dutch AKZ and nothing changed — "Ontslapenis van de Maagd" stayed,
+where Flemish listeners know "Maria-Tenhemelopneming"/"Maria-Hemelvaart". Cause: every
+re-polish started from the raw machine translation AND the glossary kept from the earlier
+run ("Terminology already settled — use exactly these translations again"), so the same
+wrong term came back every time and no new rule could win.
+- polishTranslation 'start' (whole tour): glossary reset to [] at the start of every
+  whole-tour run (it still builds up across that run's own batches).
+- Run limit: TranslationPolish.full_runs counts whole-tour runs (any starter, the automatic
+  clone-time polish included). Narrators are refused at 2 (NARRATOR_FULL_RUN_LIMIT);
+  admins never. Single-stop polishes don't count. Rows from before the counter with
+  polished text count as 1. Panel shows "Whole-tour polishes left: x of 2" to narrators and
+  disables "Polish again" at 0; admins see the count.
+- New "Replace in whole tour" (TourReplaceBox.jsx, on the Polish & review tab, narrators
+  and admins): old words + new words -> 'replace_find' lists every text containing them
+  (case-insensitive; same text list as the polish: tour texts, stop titles incl. code,
+  descriptions, narration, captions) with Now/After lines, all ticked; 'replace_apply'
+  changes the ticked ones server-side (so stop titles change for narrators too), checked
+  against the protected-word lock first; optional (default on) saves an active
+  LanguageRule 'Use "new", never "old".' for the language; 'replace_undo' puts back the
+  last replace, skipping texts changed again since (TranslationPolish.last_replace).
+  Blocked while the editor has unsaved changes, and for a narrator once handed over.
+- BackendShell: editorReloads counter in the WalkEditor key, so the editor reopens with
+  the server's new texts for narrators too (their tour copy has no updated_date).
+  WalkEditor: one-time sessionStorage note reopens it on the Polish tab after a replace.
+- Note: replaced texts count as hand-edited, so a later polish leaves them alone.
+- Checked: logic test on sample Dutch texts (title keeps code, unticked caption untouched,
+  regex special characters, "$" in new words); headless-browser test of the box (find,
+  untick, replace sends the right keys, reload + return tab), run counter, limit reached,
+  unsaved-changes block. vite build OK; polishTranslation compiles.
+- Redeploy: polishTranslation. Entity TranslationPolish gained full_runs and last_replace.
+
 ## 2026-12-15 — Stop photos: drag to reorder in masters; locked in every clone (Enda)
 Why: Enda: "I need to be able to drag the images around, the caption obviously must
 follow the image. The photos must be locked in every clone ... But the captions must

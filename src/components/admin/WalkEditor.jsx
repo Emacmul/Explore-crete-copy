@@ -357,8 +357,20 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // 'waypoints' used to be the narrator default here, which doesn't exist as a button
   // for them any more — defaulting to it would land a narrator on a tab with no way
   // back to it via the tab bar.
+  // A one-time "come back to this tab" note (Enda, 2026-12-16): "Replace in whole tour"
+  // reloads the tour after changing it, which opens this editor afresh — without the note
+  // the narrator would land on the Narrate tab instead of the Polish tab they were on.
+  const returnTab = (() => {
+    try {
+      const k = `walkEditorReturnTab:${walk?.id || ''}`;
+      const v = sessionStorage.getItem(k);
+      if (v) sessionStorage.removeItem(k);
+      return v === 'polish' && walk?.clone_of ? v : null;
+    } catch { return null; }
+  })();
   const [activeTab, setActiveTab] = useState(
-    isClonedDrivingTour ? 'narrate'
+    returnTab ? returnTab
+    : isClonedDrivingTour ? 'narrate'
       : isNarrator ? (walk?.route_type === 'driving_audio_tour' ? 'narrate' : 'general')
       : (walk?.id ? 'waypoints' : 'details')
   );
@@ -2371,6 +2383,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             onTextsChanged={onTextsChanged}
             isAdmin={!isNarrator}
             disabled={!!form.finished}
+            hasUnsavedChanges={dirty}
           />
         )}
 
