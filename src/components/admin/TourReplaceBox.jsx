@@ -25,13 +25,23 @@ function comeBackToPolishTab(walkId) {
   try { sessionStorage.setItem(`walkEditorReturnTab:${walkId}`, 'polish'); } catch { /* ignore */ }
 }
 
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The same word matching as the server (polishTranslation termRegex): whole words, any
+// spaces or punctuation between them, upper/lower case ignored — so "Maagd." finds the
+// captions without a full stop too (Enda, 2026-12-16).
+function findWords(find) {
+  return String(find || '').match(/[\p{L}\p{N}]+/gu) || [];
+}
+
+function termRegex(find) {
+  const words = findWords(find);
+  if (words.length === 0) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
 }
 
 function previewAfter(snippet, find, replaceWith) {
-  if (!find) return snippet;
-  return snippet.replace(new RegExp(escapeRegex(find), 'gi'), () => replaceWith);
+  const rx = termRegex(find);
+  if (!rx) return snippet;
+  return snippet.replace(rx, () => replaceWith);
 }
 
 export default function TourReplaceBox({ walk, polishRow, disabled = false, hasUnsavedChanges = false, onChanged }) {
@@ -108,6 +118,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
         </h3>
         <p className="text-xs text-slate-400 mt-1">
           Change a word or name everywhere in this tour at once: stop titles, narration, descriptions and captions.
+          Only the words count: capitals, spaces and punctuation like full stops are ignored.
         </p>
       </div>
 
@@ -142,7 +153,7 @@ export default function TourReplaceBox({ walk, polishRow, disabled = false, hasU
         <Button
           size="sm"
           onClick={search}
-          disabled={blocked || busy || find.trim().length < 2}
+          disabled={blocked || busy || findWords(find).join('').length < 2}
           className="bg-sky-600 hover:bg-sky-700 text-white gap-2"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Find everywhere

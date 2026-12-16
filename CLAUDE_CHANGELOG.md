@@ -85,6 +85,31 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-16 — Replace in whole tour: match WORDS, ignore punctuation (Enda)
+Cause (found with Enda's Dutch AKZ export of 08:46): he searched "Ontslapenis van de
+Maagd." copied from the AKZ1b title, which ends in a full stop. The search required that
+full stop, so the title and description (both "…Maagd.") were found but captions 3 and 5
+("Kerk van de Ontslapenis van de Maagd", no full stop) were not. No hidden characters in
+the stored texts (checked character by character).
+- polishTranslation termRegex + TourReplaceBox preview: the search is split into words
+  (letters/digits); they must appear as whole words, in order, with any spaces or
+  punctuation between them; case ignored. Punctuation around the match stays put
+  ("Maagd." -> "Maria-Hemelvaart."). Whole words only: "Maagd" no longer matches inside
+  "Maagden". Hint line added to the box.
+- Tested on the real AKZ1b texts: "Ontslapenis van de Maagd.", double spaces, quotes ->
+  title, description and both captions found; "de Ontslapenis van de Maagd" -> description
+  and both captions (title has no "de"); punctuation-only search refused; "$" safe.
+- Redeploy: polishTranslation.
+
+## 2026-12-16 — Clone photos open full size on click (Enda)
+- WaypointCaptionEditor.jsx (the locked-photo view used in every clone: Walk via
+  WalkingCloneWaypointEditor, WalkAbout/DriveAbout via DrivingTourWaypointEditor): a click
+  on a photo opens it full size with its caption and "1 of n", the same view as the
+  master's photo grid; click anywhere or press Escape to close. Still no dragging in
+  clones (Enda confirmed: photos stay locked, order comes from the master).
+- Checked in a headless browser: opens with the right caption, closes on Escape and on an
+  outside click, caption typing still saves, nothing draggable. No backend change.
+
 ## 2026-12-16 — Polish: fresh word list, 2-run limit for narrators, "Replace in whole tour" (Enda)
 Why: Enda re-polished the Dutch AKZ and nothing changed — "Ontslapenis van de Maagd" stayed,
 where Flemish listeners know "Maria-Tenhemelopneming"/"Maria-Hemelvaart". Cause: every

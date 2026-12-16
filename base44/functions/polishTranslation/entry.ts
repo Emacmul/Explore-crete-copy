@@ -557,15 +557,27 @@ function fullRunsUsed(row: any) {
 // changes only the texts the narrator left ticked. Matching ignores upper/lower case.
 // 'replace_undo' puts the last replace back. Server-side, so a stop title (which a
 // narrator's own save cannot write) is changed too, exactly as the polish changes it.
+// Matching is by WORDS only (Enda, 2026-12-16): punctuation and spacing are ignored, and
+// upper/lower case too. Searching "Ontslapenis van de Maagd." (copied from a title that
+// ends in a full stop) used to require that full stop, so the two captions, which have
+// none, were never found. Now the words are matched as whole words, with any spaces or
+// punctuation between them, and punctuation around them is left where it is: "Maagd." in
+// a title becomes "Maria-Hemelvaart.", a caption without a full stop gets none.
+function findWords(find: string) {
+  return String(find || '').match(/[\p{L}\p{N}]+/gu) || [];
+}
+
 function termRegex(find: string) {
-  return new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const words = findWords(find).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (words.length === 0) return /(?!)/gu; // matches nothing
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
 }
 
 function snippetAround(text: string, find: string) {
-  const at = text.toLowerCase().indexOf(find.toLowerCase());
-  if (at < 0) return text.slice(0, 80);
-  const start = Math.max(0, at - 40);
-  const end = Math.min(text.length, at + find.length + 40);
+  const m = termRegex(find).exec(text);
+  if (!m) return text.slice(0, 80);
+  const start = Math.max(0, m.index - 40);
+  const end = Math.min(text.length, m.index + m[0].length + 40);
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
@@ -922,7 +934,7 @@ export default async function(req) {
     // --- replace a term in the whole tour -------------------------------------------
     if (action === 'replace_find' || action === 'replace_apply') {
       const find = String(body?.find || '');
-      if (find.trim().length < 2) throw new UserFacingError('Type at least two letters to look for.');
+      if (findWords(find).join('').length < 2) throw new UserFacingError('Type at least two letters to look for.');
       if (actor.kind === 'narrator' && clone.finished === true) {
         throw new UserFacingError('This translation has been handed to the Admin, so it cannot be changed any more.');
       }
