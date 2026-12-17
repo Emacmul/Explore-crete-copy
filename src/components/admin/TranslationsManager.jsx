@@ -145,17 +145,94 @@ export default function TranslationsManager({ authMode, user }) {
     const english = translations.en[key] || '';
     if (!english.match(PLACEHOLDER_TOKEN_RE)) return null; // nothing to fill in for this string
     const current = draftValue(lang, key);
+    // {label} shows this language's own Walking/Hiking word (2026-12-17), not always the
+    // English "Walks" — otherwise the Dutch preview read "Alle Walks".
+    const examples = { ...EXAMPLE_PLACEHOLDER_VALUES, label: currentValue(lang, 'tour.WHT.plural') };
     return current.replace(PLACEHOLDER_TOKEN_RE, (whole, token) =>
-      EXAMPLE_PLACEHOLDER_VALUES[token] !== undefined ? EXAMPLE_PLACEHOLDER_VALUES[token] : whole
+      examples[token] !== undefined ? examples[token] : whole
     );
+  };
+
+  // --- Search by what you SEE on the screen (Enda, 2026-12-17) ---------------------------
+  // Enda: finding "All Walks" was "quite a Sherlock Holmes job" — those words are not stored
+  // anywhere as one text. The title is "All {label}" with the tour type's plural word
+  // ("Walks", "WalkAbouts", "DriveAbouts") put into the {label} gap. So the search now:
+  //   1. finds a text by its key, its English, or its wording in the language being edited
+  //      (saved corrections included, not just the built-in baseline);
+  //   2. also understands texts built from pieces: typing "All Walks" (or "4 of 4 Walks")
+  //      finds "All {label}" AND the "Walks" text that fills the gap — both are shown, each
+  //      with a plain note explaining which piece it is.
+  // {label} is only ever filled with a tour type's plural (checked against every use in
+  // src/); every other {gap} (a number, a name …) matches anything when searching.
+  const LABEL_KEYS = Object.keys(translations.en).filter((k) => /^tour\.[A-Z]+\.plural$/.test(k));
+  const LABEL_USERS = Object.keys(translations.en).filter((k) => (translations.en[k] || '').includes('{label}'));
+
+  const escapeForRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // A text with gaps -> a pattern that matches what the customer actually sees. The {label}
+  // gap matches any of that language's tour type words (and the English ones too).
+  const shownPattern = (template, lang) => {
+    const words = [...new Set(LABEL_KEYS.flatMap((k) => [currentValue(lang, k), currentValue('en', k)]))]
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
+      .map(escapeForRegex);
+    let pattern = '';
+    let last = 0;
+    for (const m of template.matchAll(/\{([a-zA-Z0-9_]+)\}/g)) {
+      pattern += escapeForRegex(template.slice(last, m.index));
+      pattern += m[1] === 'label' && words.length ? `(${words.join('|')})` : '(.+?)';
+      last = m.index + m[0].length;
+    }
+    pattern += escapeForRegex(template.slice(last));
+    return new RegExp(pattern, 'i');
   };
 
   const keys = useMemo(() => {
     const all = Object.keys(translations.en);
     const q = search.trim().toLowerCase();
     if (!q) return all;
-    return all.filter(k => k.toLowerCase().includes(q) || (translations.en[k] || '').toLowerCase().includes(q));
-  }, [search]);
+    const found = new Set();
+    const qOriginal = search.trim();
+    for (const k of all) {
+      const texts = [currentValue('en', k), currentValue(activeLang, k), translations.en[k] || ''];
+      if (k.toLowerCase().includes(q) || texts.some((t) => String(t).toLowerCase().includes(q))) {
+        found.add(k);
+        continue;
+      }
+      // Texts with gaps: does what was typed read like this text with its gaps filled in?
+      for (const t of texts) {
+        if (!/\{[a-zA-Z0-9_]+\}/.test(t)) continue;
+        // A text that is (almost) nothing but gaps would match any search — skip it.
+        if (String(t).replace(/\{[a-zA-Z0-9_]+\}/g, '').replace(/[^\p{L}]/gu, '').length < 2) continue;
+        const m = shownPattern(String(t), activeLang).exec(qOriginal);
+        if (!m) continue;
+        found.add(k);
+        // …and the tour type word that was in the {label} gap, so both pieces show.
+        if (String(t).includes('{label}')) {
+          for (const lk of LABEL_KEYS) {
+            const values = [currentValue(activeLang, lk), currentValue('en', lk)].map((v) => String(v).toLowerCase());
+            if (m.slice(1).some((part) => values.includes(String(part || '').toLowerCase()))) found.add(lk);
+          }
+        }
+        break;
+      }
+    }
+    // Keep the app's own order, so a text and the word filling its gap sit close together.
+    return all.filter((k) => found.has(k));
+  }, [search, activeLang, overrides]);
+
+  // A plain-language note for the pieces of a built-up text (shown under the key).
+  const pieceNote = (key) => {
+    if (LABEL_USERS.includes(key)) {
+      const words = LABEL_KEYS.map((k) => `“${currentValue(activeLang, k)}”`).join(', ');
+      return `{label} is a gap. The app fills it with the tour type word the customer chose: ${words}. To change that word (e.g. “Walks” → “Tours”), change the tour type box that is shown with this one.`;
+    }
+    if (LABEL_KEYS.includes(key)) {
+      const title = String(currentValue(activeLang, 'list.all'));
+      return `This word fills the {label} gap in the tour list title: “${title}” → “${title.replace('{label}', currentValue(activeLang, key))}”, and in the line under it. Change it here to change the title.`;
+    }
+    return '';
+  };
 
   const call = async (payload) => base44.functions.invoke('saveTranslation', {
     ...payload,
@@ -533,7 +610,7 @@ export default function TranslationsManager({ authMode, user }) {
             {l.native}
           </Button>
         ))}
-        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Filter keys…" className="ml-auto w-48 bg-slate-800 border-slate-700 text-white h-9" />
+        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search: type what you see, e.g. All Walks" title="Type the words as they appear on the screen — also works for titles built from pieces, like “All Walks”." className="ml-auto w-80 max-w-full bg-slate-800 border-slate-700 text-white h-9" />
       </div>
 
       {activeLang !== 'en' && (
@@ -609,6 +686,9 @@ export default function TranslationsManager({ authMode, user }) {
                 )}
               </div>
               <p className="text-xs text-slate-500 mb-1.5">EN: {englishSource(key)}</p>
+              {pieceNote(key) && (
+                <p className="text-xs text-sky-300 mb-1.5">{pieceNote(key)}</p>
+              )}
               <div className="flex items-start gap-2">
                 <AutoGrowTextarea
                   value={draftValue(activeLang, key)}

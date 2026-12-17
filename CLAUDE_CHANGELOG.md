@@ -85,6 +85,24 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-17 — UI translations: search by what you see on screen (Enda)
+Why: Enda wanted "All Walks" -> "All Tours" and found it "quite a Sherlock Holmes job":
+the title is "All {label}" (list.all) with the tour type's plural (tour.WHT.plural "Walks",
+tour.WBT.plural, tour.DDV.plural) in the {label} gap, so "All Walks" exists nowhere as one
+text, and the search box ("Filter keys…") only matched keys and the built-in English.
+- TranslationsManager search: matches the key, the English and the wording in the language
+  being edited (saved corrections included). Texts with {gaps} are turned into patterns
+  ({label} = any tour type word in that language or English; other gaps = anything), so
+  typing "All Walks", "Alle Tochten" or "4 of 4 Walks" finds the gap text AND the tour type
+  word that fills it. Texts that are nearly all gaps (< 2 letters of their own) are skipped.
+- Plain blue notes: on list.all / list.countOf what {label} is and where to change it; on
+  each tour type word which title it fills ("Alle {label}" -> "Alle Tochten").
+- Preview "What a customer would actually see" now fills {label} with the edited language's
+  own Walking/Hiking word (was always English "Walks": "Alle Walks").
+- Search box: wider, placeholder "Search: type what you see, e.g. All Walks".
+- Tested on the real screen in a browser: All Walks / alle tochten / 4 of 4 Walks / All
+  WalkAbouts / Refresh / key name / nonsense; no errors. Frontend only — nothing to redeploy.
+
 ## 2026-12-17 — UI translations back for narrators (Enda)
 Why: Enda: "the UI translations are not shown on the narrator dashboard any more. This is
 wrong. It is part of the narrators job to not only keep them up to date, but to make sure
