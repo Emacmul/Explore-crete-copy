@@ -60,8 +60,13 @@ export default function MyWalks() {
       <main className="max-w-7xl mx-auto p-4">
         <AnimatePresence mode="wait">
           {selectedWalk ? (
+            // Phones: no fixed height (Enda's tester, 2026-12-17). Boxed into one screen
+            // height, the header and cover photo left the directions a tiny scroll box
+            // (about 140 px on a small phone, less in Firefox, whose screen height counts
+            // the space behind its toolbar). Now the page simply scrolls on a phone; on a
+            // large screen (lg) the panel keeps its one-screen height with its own scroll.
             <motion.div key="detail" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="h-[calc(100vh-100px)]">
+              className="lg:h-[calc(100vh-100px)]">
               <WalkDetail
                 walk={selectedWalk}
                 onClose={() => setSelectedWalk(null)}

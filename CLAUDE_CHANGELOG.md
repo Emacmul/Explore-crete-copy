@@ -85,6 +85,26 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-17 — Phones: tour page no longer boxed into one screen height (Enda's tester)
+Report: a tester (often on Firefox) saw the AKZ cover photo take most of his phone screen,
+with the directions in a tiny, barely readable box underneath.
+Investigation (Chromium, measured; Firefox could not be installed on the test machine):
+- My walks page (MyWalks.jsx): the tour panel had a fixed h-[calc(100vh-100px)] on every
+  screen size. On a 360x640 phone: header + 192 px cover left the directions scroll box
+  139 px (343 px on 390x844). This happens in EVERY browser; Firefox makes it worse
+  because its 100vh includes the space behind its toolbar. Most likely the tester's case
+  (purchased tours open from My walks).
+- Home (Home.jsx): grid h-[calc(100vh-180px)] with h-full children. Chrome sizes the
+  phone rows by content (panel grows, page scrolls; measured 2892 px), but per the CSS
+  rules Firefox can resolve the h-full against the fixed grid height and box the panel in.
+Fix: the one-screen heights apply from lg (large screens) up only:
+- MyWalks: lg:h-[calc(100vh-100px)].
+- Home: grid lg:h-[calc(100vh-180px)]; list column, detail column and both animated
+  wrappers lg:h-full (the map's own inner h-full is unchanged).
+Checked (Chromium): My walks on 360x640 directions box 139 -> 2717 px (page scrolls),
+390x844 343 -> 2519; 1280x900 unchanged (800 / 391). Home on phone: list, map and tour
+page measured identical to before; desktop identical. Build OK. Frontend only.
+
 ## 2026-12-17 — UI translations: search by what you see on screen (Enda)
 Why: Enda wanted "All Walks" -> "All Tours" and found it "quite a Sherlock Holmes job":
 the title is "All {label}" (list.all) with the tour type's plural (tour.WHT.plural "Walks",

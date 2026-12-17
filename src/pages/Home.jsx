@@ -478,8 +478,13 @@ export default function Home() {
       </footer>
 
       <main className="max-w-7xl mx-auto p-4">
-        <div className="grid lg:grid-cols-3 gap-4 h-[calc(100vh-180px)]">
-          <div className="lg:col-span-1 h-full min-w-0">
+        {/* One-screen-high layout on large screens (lg) only (2026-12-17). On a phone the
+            list and the tour page sit under each other and the page scrolls — which is what
+            Chrome already did. Firefox applied the one-screen height on phones too, boxing
+            the tour page into it so the directions got only a tiny scroll box under the
+            cover photo (a tester's report). */}
+        <div className="grid lg:grid-cols-3 gap-4 lg:h-[calc(100vh-180px)]">
+          <div className="lg:col-span-1 lg:h-full min-w-0">
             <WalkList
               walks={categoryWalks}
               selectedWalk={selectedWalk}
@@ -493,7 +498,7 @@ export default function Home() {
             />
           </div>
 
-          <div className="lg:col-span-2 h-full min-w-0 relative scroll-mt-32" ref={detailSectionRef}>
+          <div className="lg:col-span-2 lg:h-full min-w-0 relative scroll-mt-32" ref={detailSectionRef}>
             <AnimatePresence mode="wait">
               {showDetail && selectedWalk ? (
                 <motion.div
@@ -501,7 +506,7 @@ export default function Home() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="h-full"
+                  className="lg:h-full"
                 >
                   <WalkDetail
                     walk={selectedWalk}
@@ -517,7 +522,7 @@ export default function Home() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="h-full"
+                  className="lg:h-full"
                 >
                   <div className="h-full rounded-2xl overflow-hidden shadow-xl border">
                     {walksLoading ? (
