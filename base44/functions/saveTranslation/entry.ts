@@ -3,21 +3,21 @@ import { internalError } from '../../shared/internalError.ts';
 // Per Enda / Base44 support: retries a real 429 (pooled rate limit) with a short backoff —
 // see withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
-// Administrator-only gate for the app's shared interface wording — see
+// Staff gate (narrators and admins, 2026-12-17) for the app's shared interface wording — see
 // shared/interfaceAdminGate.ts (2026-12-13).
 import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 
-// Saves (or reverts) a UI-string override. Shared interface wording is
-// ADMINISTRATOR-ONLY (2026-12-13): only an Admin or Super Admin may change, revert or
-// delete the app's own interface strings. A narrator keeps translating their assigned
-// tours, but no longer edits the app's interface. Overrides live in the Translation entity
+// Saves (or reverts) a UI-string override. Narrators, Admins and Super Admins may change,
+// revert or delete the app's own interface strings (Administrator-only from 2026-12-13;
+// narrators back 2026-12-17 — Enda: keeping the UI translations up to date and properly
+// translated is part of a narrator's job). Overrides live in the Translation entity
 // and are merged over the hardcoded baseline in src/lib/i18n by the LanguageProvider, so a
 // correction goes live for every customer on next app load — public access to that wording
 // is unaffected (getTranslationOverrides stays open to everyone).
 //
 // Authorization — two paths, both proving identity with a credential that was itself
 // verified once, elsewhere:
-//  - Admin or Super Admin (all hats authenticate identically now — a backend password
+//  - Narrator, Admin or Super Admin (all hats authenticate identically now — a backend password
 //    checked by narrLogin, NOT a Base44 platform login): a session token issued by
 //    narrLogin at the moment the password was genuinely verified — this is what lets
 //    them save repeatedly without re-entering the password each time, without ever
@@ -26,7 +26,6 @@ import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 //  - base44.auth.me() with a genuine Base44 'admin' role — kept only for platform-level
 //    admin tooling (the builder's own session, internal scripts); human admins normally
 //    arrive through the session-token path above.
-// A NARRATOR session token is refused outright (2026-12-13).
 // There is deliberately NO email + raw password path here any more (security scan,
 // 2026-12-12): this endpoint has no attempt counter of its own, so accepting a password
 // directly made it an unthrottled guessing oracle against narrator/admin accounts. The
@@ -44,10 +43,10 @@ export default async function(req) {
       return Response.json({ error: 'key and lang are required' }, { status: 400 });
     }
 
-    // --- authorize: Administrator-only (2026-12-13) ---
+    // --- authorize: narrators and admins (admin-only 2026-12-13, narrators back 2026-12-17) ---
     const editor = await resolveInterfaceEditor(base44, body);
     if (!editor) {
-      return Response.json({ error: 'Only an Administrator can change the app\'s interface wording.' }, { status: 403 });
+      return Response.json({ error: 'Only a narrator or an Administrator can change the app\'s interface wording.' }, { status: 403 });
     }
     const authorizedEmail = editor.email;
 

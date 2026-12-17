@@ -243,10 +243,16 @@ export default function AdminStartScreen({
           }}
         />
 
-        {/* Interface wording is Administrator-only (2026-12-13): a narrator's studio no
-            longer offers the shared UI translation tool at all — narrators translate their
-            assigned tours, not the app's interface. The Admin Tools grid below keeps it for
-            admins, and the backend refuses a narrator session regardless. */}
+        {/* Back for narrators (Enda, 2026-12-17): keeping the app's interface translations up
+            to date and properly translated is part of a narrator's job. (It was taken away
+            on 2026-12-13; the backend accepts a narrator's session again too.) */}
+        <button onClick={onManageTranslations} className="w-full bg-purple-700 hover:bg-purple-800 text-white rounded-xl p-4 shadow-lg flex items-center gap-3 transition-all hover:scale-[1.01] active:scale-[0.99] text-left">
+          <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center shrink-0"><Languages className="w-5 h-5" /></div>
+          <div className="flex-1 min-w-0">
+            <p className="font-bold">Correct UI translations</p>
+            <p className="text-sm text-white/80 mt-0.5">Fix unnatural Dutch, Czech, etc. — overrides go live for everyone</p>
+          </div>
+        </button>
 
         <div>
           <h2 className="text-lg font-bold text-white mb-1">Clone a tour to translate</h2>

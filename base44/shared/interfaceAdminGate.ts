@@ -1,12 +1,12 @@
-// Who may change the app's SHARED INTERFACE wording (2026-12-13).
+// Who may change the app's SHARED INTERFACE wording.
 //
-// Administrator-only. Editing the app's own UI strings is not part of translating a tour:
-// a narrator translates their assigned tours, an Admin or Super Admin maintains the
-// interface. So a narrator's Narr Studio session token is not accepted here, however valid
-// it is — only:
+// 2026-12-13 this was made Administrator-only. Reversed 2026-12-17 on Enda's instruction:
+// "It is part of the narrators job to not only keep them up to date, but to make sure they
+// are properly translated. Please put them back." So, as before 2026-12-13, accepted are:
 //   - a genuine Base44 admin session (platform-level tooling / the builder's own session), or
 //   - a Narr Studio session token issued by narrLogin for an AppUser whose role is
-//     'admin' or 'super_admin'.
+//     'narrator', 'admin' or 'super_admin'.
+// Anyone else (no valid staff session) is refused.
 //
 // One place, used by saveTranslation, saveTranslationsBulk and seedUiTranslations, so the
 // three can never drift apart. Public READ access to interface wording is deliberately
@@ -21,7 +21,6 @@ export async function resolveInterfaceEditor(base44: any, body: any): Promise<{ 
 
   const u = await resolveNarrSession(base44, body);
   if (!u) return null;
-  // A narrator's token is refused here: this is the interface, not their tour.
-  if (u.role !== 'admin' && u.role !== 'super_admin') return null;
+  if (u.role !== 'narrator' && u.role !== 'admin' && u.role !== 'super_admin') return null;
   return { email: u.email || null };
 }

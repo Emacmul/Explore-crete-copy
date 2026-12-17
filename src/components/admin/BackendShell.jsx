@@ -1194,7 +1194,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           <WalksDashboard walks={walks} />
         ) : view === 'disputes' ? (
           <DisputesManager isSuperAdmin={isSuperAdmin} narrAuth={narrAuth} />
-        ) : view === 'translations' && isAdmin ? (
+        ) : view === 'translations' ? (
+          // Narrators and admins both (Enda, 2026-12-17: part of a narrator's job).
           <TranslationsManager authMode={authMode} user={user} />
         ) : view === 'polishSettings' && isAdmin ? (
           // Admin-only, like the wording it edits: a narrator polishes and reviews, but the

@@ -5,7 +5,7 @@ import { internalError } from '../../shared/internalError.ts';
 // instead of being recorded straight away as a permanent per-key failure. See
 // withEntityRetry.ts's own header comment for the full reasoning.
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
-// Administrator-only gate for the app's shared interface wording — see
+// Staff gate (narrators and admins, 2026-12-17) for the app's shared interface wording — see
 // shared/interfaceAdminGate.ts (2026-12-13).
 import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 
@@ -47,10 +47,10 @@ export default async function(req) {
       return Response.json({ error: 'lang and a non-empty entries object are required' }, { status: 400 });
     }
 
-    // --- authorize: Administrator-only, identical to saveTranslation (2026-12-13) ---
+    // --- authorize: narrators and admins, identical to saveTranslation (2026-12-17) ---
     const editor = await resolveInterfaceEditor(base44, body);
     if (!editor) {
-      return Response.json({ error: 'Only an Administrator can change the app\'s interface wording.' }, { status: 403 });
+      return Response.json({ error: 'Only a narrator or an Administrator can change the app\'s interface wording.' }, { status: 403 });
     }
     const authorizedEmail = editor.email;
 

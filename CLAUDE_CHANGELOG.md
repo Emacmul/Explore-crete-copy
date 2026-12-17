@@ -85,6 +85,22 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-17 — UI translations back for narrators (Enda)
+Why: Enda: "the UI translations are not shown on the narrator dashboard any more. This is
+wrong. It is part of the narrators job to not only keep them up to date, but to make sure
+they are properly translated. Please put them back." Removed by Base44 on 2026-12-13
+(commit 36582a7, "Restrict interface translations to admins").
+- shared/interfaceAdminGate.ts: accepts a valid Narr session for role narrator again (plus
+  admin, super_admin; Base44 admin session unchanged). No valid staff session -> refused.
+- saveTranslation, saveTranslationsBulk, seedUiTranslations: comments + refusal text updated
+  (logic unchanged — they all use the gate).
+- AdminStartScreen: the narrator's purple "Correct UI translations" button restored exactly
+  as before 2026-12-13. BackendShell: the translations view no longer requires isAdmin.
+- The rest of 36582a7 (narrators may only clone original English masters) is kept.
+- Checked: gate test (narrator/admin/super_admin in; customer, no role, wrong or missing
+  token out); narrator start screen renders the button and it opens the view; build OK.
+- Redeploy: saveTranslation, saveTranslationsBulk, seedUiTranslations.
+
 ## 2026-12-16 — Replace in whole tour: every form, in every tour language (Enda)
 Why: Enda: "all this ... should be available to all languages, obviously following any
 specific language's vocabulary and grammar rules". The ending allowance (entry below) only

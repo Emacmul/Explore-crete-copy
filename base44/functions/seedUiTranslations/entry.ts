@@ -1,6 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
 import { internalError } from '../../shared/internalError.ts';
-// Administrator-only gate for the app's shared interface wording — see
+// Staff gate (narrators and admins, 2026-12-17) for the app's shared interface wording — see
 // shared/interfaceAdminGate.ts (2026-12-13).
 import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 import { callGroqWithKeyRotation } from '../../shared/groqKeyRotation.ts';
@@ -230,12 +230,11 @@ Deno.serve(async (req) => {
     // Admin, or narrator via email+narrToken — same gate as translateScript, for the same
     // reason: without it this triggers a Groq call (billed to the caller's own key, but
     // still) for anyone who could reach the endpoint at all.
-    // Automatic seeding writes a whole language's shared interface strings at once, so it is
-    // Administrator-only (2026-12-13) — the same gate saveTranslation and
-    // saveTranslationsBulk use, which refuses a narrator session token.
+    // The same staff gate saveTranslation and saveTranslationsBulk use: narrators and
+    // admins (Administrator-only 2026-12-13; narrators back 2026-12-17, Enda).
     const editor = await resolveInterfaceEditor(base44, body);
     if (!editor) {
-      return Response.json({ error: 'Only an Administrator can seed interface translations.' }, { status: 403 });
+      return Response.json({ error: 'Only a narrator or an Administrator can seed interface translations.' }, { status: 403 });
     }
 
     if (!entries || typeof entries !== 'object' || Array.isArray(entries) || Object.keys(entries).length === 0) {
