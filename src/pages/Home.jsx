@@ -399,8 +399,11 @@ export default function Home() {
             {selectedTourCategory && (
               <Select value={selectedTourCategory} onValueChange={handleCategorySelect}>
                 <SelectTrigger className="h-8 w-auto max-w-full gap-2 text-xs border-blue-300 text-blue-700">
-                  <span className="sm:hidden shrink-0">{t('home.change')}:</span>
-                  <span className="hidden sm:inline shrink-0">{t('home.changeTourType')}:</span>
+                  {/* One label on every screen (2026-12-18). There used to be a short "Change:" for
+                      phones and a long one for computers, but the dropdown's own styling overrides
+                      "hidden", so both always showed ("Change: Change tour type:"). Enda: keep the
+                      clear wording everywhere. */}
+                  <span className="shrink-0">{t('home.changeTourType')}:</span>
                   <SelectValue className="truncate" />
                 </SelectTrigger>
                 <SelectContent>

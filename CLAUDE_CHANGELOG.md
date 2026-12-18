@@ -85,6 +85,15 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-18 — Home: tour-type dropdown showed "Change: Change tour type:" (Enda)
+Cause: Home.jsx had two labels inside SelectTrigger — "sm:hidden" (home.change, phones)
+and "hidden sm:inline" (home.changeTourType, computers). The shadcn SelectTrigger class
+[&>span]:line-clamp-1 sets display:-webkit-box on its child spans and out-ranks .hidden,
+so BOTH labels showed on every screen size (verified in Chromium at 360 and 1200 px).
+Fix: one label, t('home.changeTourType') ("Change tour type:"), on every screen (Enda's
+choice: clear wording). home.change is now unused (left in i18n). No other SelectTrigger
+in src/ hides children this way (scanned). Files: src/pages/Home.jsx.
+
 ## 2026-12-17 — Phones: tour page no longer boxed into one screen height (Enda's tester)
 Report: a tester (often on Firefox) saw the AKZ cover photo take most of his phone screen,
 with the directions in a tiny, barely readable box underneath.
