@@ -313,7 +313,7 @@ export default function Login() {
           <div className="text-center pt-2 border-t">
             <p className="text-sm text-muted-foreground mb-1">{t('login.noAccount')}</p>
             <a
-              href="https://magicalcrete.com/wp-login.php?action=register"
+              href="https://magicalcrete.com/wp-login.php?action=register&source=explorecrete"
               target="_blank"
               rel="noopener noreferrer"
               className="text-sm text-brand font-medium hover:underline"

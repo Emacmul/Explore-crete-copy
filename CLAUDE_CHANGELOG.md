@@ -85,6 +85,13 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-19 — Login: register link tells WordPress the visitor came from Explore Crete (Enda)
+The "Create your Free Magical Crete Account" link on the app's sign-in page now goes to
+https://magicalcrete.com/wp-login.php?action=register&source=explorecrete (was without
+&source=explorecrete), so WordPress can send new customers back to the app after they set
+their password. Only this one link changed; the "Forgot your password?" link and all
+sign-in/registration code are untouched. Files: src/pages/Login.jsx.
+
 ## 2026-12-18 — Home: tour-type dropdown showed "Change: Change tour type:" (Enda)
 Cause: Home.jsx had two labels inside SelectTrigger — "sm:hidden" (home.change, phones)
 and "hidden sm:inline" (home.changeTourType, computers). The shadcn SelectTrigger class
