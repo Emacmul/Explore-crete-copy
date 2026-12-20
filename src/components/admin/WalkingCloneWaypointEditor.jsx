@@ -4,6 +4,7 @@ import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
 import { Button } from '@/components/ui/button';
 import { setWaypointCaption } from '@/lib/waypointImages';
 import WaypointCaptionEditor from '@/components/admin/WaypointCaptionEditor';
+import WaypointVideoField from '@/components/admin/WaypointVideoField';
 import OriginalWaypointReference from '@/components/admin/OriginalWaypointReference';
 import StopPolishReview from '@/components/admin/StopPolishReview';
 import { useEnglishReferenceHidden } from '@/lib/englishReference';
@@ -23,7 +24,7 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 // (getWalksForBackend already returns exactly name/description for a narrator's own walking
 // master); matched by index, which is how clone creation and its translation batch preserve
 // the waypoint list.
-export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null }) {
+export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null, guideTour = false, canEditVideo = false }) {
   const locked = !!walk.finished;
   const polishStopFor = (wp) => polishStops.find((s) => s.uid === wp.waypoint_uid) || null;
   // Per the Hebrew narrator's request (2026-11-12): the English stays beside every stop
@@ -61,6 +62,10 @@ export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave,
         disabled={locked}
         onCaptionChange={(i, val) => update(index, 'image_captions', setWaypointCaption(wp, i, val))}
       />
+      {/* Guide tour only (Enda, 2026-12-20): each language version has its own video per
+          stop, uploaded by an Admin. Never shown to a narrator, and never accepted from one
+          by the server either (video_url is not on the narrator write list). */}
+      {guideTour && canEditVideo && <WaypointVideoField value={wp.video_url || ''} disabled={locked} onChange={url => update(index, 'video_url', url)} />}
       {/* One save control per location block, per Enda's request — saves the WHOLE
           walk through the editor's shared save mechanism (onAutoSave), so a save
           requested here never races another one and always reads the latest edits. */}

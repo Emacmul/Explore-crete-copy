@@ -101,7 +101,8 @@ export default function MyWalks() {
                       return (
                         <div key={walkKey(walk)} className="relative">
                           <div className="absolute top-3 right-10 z-10">
-                            {downloaded ? <OfflineBadge /> : <DownloadButton walk={walk} size="sm" showLabel={false} />}
+                            {/* The app help guide (guide_tour) is watched online, so it has no download. */}
+                            {walk.guide_tour === true ? null : downloaded ? <OfflineBadge /> : <DownloadButton walk={walk} size="sm" showLabel={false} />}
                           </div>
                           <WalkCard
                             walk={walk}

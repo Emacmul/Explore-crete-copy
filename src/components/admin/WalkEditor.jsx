@@ -2354,7 +2354,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 are dragged into order, which a separate scroll box would get in the way of). */}
             <div className={form.clone_of ? 'max-h-[75vh] overflow-y-auto pr-1 rounded-lg' : ''}>
             {form.clone_of && !isDrivingAudioTour ? (
-              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} />
+              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} guideTour={!!form.guide_tour} canEditVideo={!isNarrator} />
             ) : (
               // Per Enda (2026-11-23): a Walk/Hike now uses the SAME Waypoints editor as a
               // WalkAbout and a DriveAbout — waypoint role, segment number, location code,
@@ -2386,7 +2386,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 polishStops={polishRow?.stops || []}
                 onStopReviewed={setStopReviewed}
                 // Clone (WalkAbout/DriveAbout): photos locked, captions editable.
-                isClone={!!form.clone_of}
+                isClone={!!form.clone_of} guideTour={!!form.guide_tour}
                 onOpenSimulator={isDrivingAudioTour ? (rawIndex) => {
                   setSimulatorJumpIndex(rawIndex);
                   setActiveTab('narrate');

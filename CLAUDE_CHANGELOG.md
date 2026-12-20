@@ -85,6 +85,31 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-20 — Guide tour (app help guide) with one video per stop (Enda)
+For "Exploring Explore Crete" only: a Walk/Hike-type tour watched at home, one how-to
+video per stop. Every real tour keeps Stay Safe Offline + safety notes (insurance and, in
+some countries, legal requirement) — nothing a customer can switch off.
+- Walk.guide_tour (boolean) and waypoint video_url (string) declared in Walk.jsonc
+  (Base44 drops undeclared waypoint fields on save).
+- TourDisplayToggles: "Guide tour (app help guide only)" switch, Walk/Hike type only, in
+  the admin-only part of the General tab; turning it ON needs a confirmation. Not on the
+  narrator write list (narratorWalkFields), so saveWalkForBackend never takes guide_tour
+  or video_url from a narrator; narrator saves keep the stored values (merge from existing).
+- WaypointVideoField.jsx (new): MP4 upload per stop via Core.UploadFile, 50 MB limit
+  checked first, Replace/Remove. Shown in DrivingTourWaypointEditor's admin branch (master)
+  and WalkingCloneWaypointEditor (language versions) when guide_tour is on; Admin only.
+- WalkDetail: isGuideTour (guide_tour && not a driving-type tour) opens with the stops
+  showing; no Stay Safe Offline banner/button, no safety notes, no map/progress/camera, no
+  GPS ticking, no location button; each stop plays its video (streamed, never downloaded).
+  Normal tours unchanged (tested: Start locked until offline + safety confirmed).
+- MyWalks: no download button on the guide in the library.
+- cloneWalkForBackend: a new language version starts with no stop videos (like audio).
+  REDEPLOY: cloneWalkForBackend.
+Files: base44/entities/Walk.jsonc, base44/functions/cloneWalkForBackend/entry.ts,
+src/components/admin/{WaypointVideoField (new), TourDisplayToggles, DrivingTourWaypointEditor,
+WalkingCloneWaypointEditor, WalkEditor}.jsx, src/components/walks/WalkDetail.jsx,
+src/pages/MyWalks.jsx.
+
 ## 2026-12-19 — Login: register link tells WordPress the visitor came from Explore Crete (Enda)
 The "Create your Free Magical Crete Account" link on the app's sign-in page now goes to
 https://magicalcrete.com/wp-login.php?action=register&source=explorecrete (was without

@@ -230,6 +230,9 @@ export default async function(req) {
         trigger_audio: false,
         waypoint_done: false,
         final_audio_applied: false,
+        // Guide tour videos (2026-12-20) are recorded in ONE language, like the audio above,
+        // so a new language version starts with none and gets its own uploaded by an Admin.
+        video_url: '',
       })),
       // Section 5 of Enda's 2026-12-12 instruction: a fresh clone carries NO audio.
       // The scripts (text) are real tour content and carry over, but every generated

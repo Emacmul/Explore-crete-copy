@@ -88,8 +88,16 @@ const REACHED_STALE_MS = 18 * 60 * 60 * 1000;
 export default function WalkDetail({ walk, onClose, accessible = true, allWalks = [], onSelectRelatedWalk, previewMode = false }) {
   const [followGps, setFollowGps] = React.useState(false);
   const [started, setStarted] = React.useState(false);
+  // GUIDE tour (Enda, 2026-12-20): the app's own help guide, "Exploring Explore Crete", is
+  // watched at home as one short video per stop. It has no route to walk, so it has no Stay
+  // Safe Offline download, no safety notes, no map and no GPS ticking, and it opens with its
+  // stops already showing. Only an Admin can mark a tour as a guide tour (TourDisplayToggles;
+  // the server never accepts guide_tour from a narrator), and only a Walk/Hike-type tour: every
+  // REAL tour keeps the full Stay Safe Offline + safety-notes gate below, which no customer
+  // can ever switch off.
+  const isGuideTour = walk?.guide_tour === true && walk?.route_type !== 'driving_audio_tour';
   // Admin/narrator preview bypasses the Start gate entirely (see previewMode above).
-  const effectiveStarted = started || previewMode;
+  const effectiveStarted = started || previewMode || isGuideTour;
   const { t } = useLanguage();
   const { token, user } = useAuth();
   const { isDownloaded } = useOfflineWalks();
@@ -293,7 +301,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
   // ticks, never removes one — if GPS is unreliable in the mountains (as it often is on
   // Crete) the walker's own manual taps always take priority and are never overridden.
   React.useEffect(() => {
-    if (!walk?.id || isDrivingTour) return;
+    if (!walk?.id || isDrivingTour || isGuideTour) return;
     if (!navigator.geolocation) return;
 
     const watchId = navigator.geolocation.watchPosition(
@@ -324,7 +332,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
 
     return () => navigator.geolocation.clearWatch(watchId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walk?.id, isDrivingTour]);
+  }, [walk?.id, isDrivingTour, isGuideTour]);
 
   if (!walk) return null;
 
@@ -378,7 +386,8 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
             </div>
 
             <div className="flex items-center gap-1 -mt-1 -mr-1 shrink-0">
-              <Button
+              {/* No location button on the app help guide: it has no map or route. */}
+              {!isGuideTour && <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setFollowGps(f => !f)}
@@ -386,7 +395,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                 className={`${followGps ? 'bg-white/30 text-white' : 'text-white/70 hover:bg-white/20'}`}
               >
                 <Crosshair className="w-5 h-5" />
-              </Button>
+              </Button>}
 
               <Button
                 variant="ghost"
@@ -492,7 +501,9 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
 
             {/* Legal/safety compliance banner — required every time this tour is opened,
                 per Creem/Paddle conditions and applicable law around remote-area
-                connectivity. Not dismissible, re-evaluated fresh every open. */}
+                connectivity. Not dismissible, re-evaluated fresh every open. The one
+                exception is the app's help guide (isGuideTour, above), which has no route. */}
+            {!isGuideTour && (<>
             {savedOffline ? (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -535,6 +546,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                 </span>
               )}
             </div>
+            </>)}
 
             {/* Per Enda (follow-up 184): "About this walk" now comes BEFORE "Before You Set
                 Off" — read the walk, then the safety notes, then confirm them. */}
@@ -581,7 +593,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
             )}
 
             {/* Walk/Hike and WalkAbout: same card, sitting directly above Start Walk. */}
-            {!isDrivingTour && (
+            {!isDrivingTour && !isGuideTour && (
               <SafetyNotesCard
                 safetyNotes={walk.safety_notes}
                 confirmed={safetyConfirmed}
@@ -613,7 +625,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                   {t('detail.startWalk')}
                 </button>
               </div>
-            ) : !isDrivingTour ? (
+            ) : !isDrivingTour && !isGuideTour ? (
               <div ref={progressSectionRef} className="space-y-4">
                 <WalkProgressBar walk={walk} />
 
@@ -661,7 +673,7 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                     </button>
                   )}
                 </div>
-                {!isDrivingTour && (
+                {!isDrivingTour && !isGuideTour && (
                   <p className="text-xs text-gray-500 mb-3">
                     {t('detail.tapInstructions')}
                   </p>
@@ -751,6 +763,18 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                             <p className="text-sm text-gray-600 mt-1 whitespace-pre-line">
                               {waypoint.description}
                             </p>
+                          )}
+
+                          {/* Guide tour: this stop's how-to video, played over the internet
+                              (never part of an offline download). */}
+                          {isGuideTour && waypoint.video_url && (
+                            <video
+                              src={waypoint.video_url}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="mt-2 w-full max-w-sm rounded-lg border bg-black"
+                            />
                           )}
 
                           {getWaypointImages(waypoint).length > 0 && (

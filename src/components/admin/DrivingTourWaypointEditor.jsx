@@ -13,6 +13,7 @@ import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { getRoleColour, getRoleLabel, buildSegmentId, uniqueWaypointSegmentId, generateWaypointUid, waypointDepositoryKey } from '@/lib/routeExport';
 import { compressImage, MAX_WAYPOINT_IMAGES, getWaypointImages, addWaypointImage, removeWaypointImage, setWaypointCaption, moveWaypointImage } from '@/lib/waypointImages';
 import WaypointPhotoGrid from './WaypointPhotoGrid';
+import WaypointVideoField from './WaypointVideoField';
 import AutoGrowTextarea from './AutoGrowTextarea';
 import WaypointEnglishReference from './WaypointEnglishReference';
 import StopPolishReview from '@/components/admin/StopPolishReview';
@@ -266,7 +267,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1327,6 +1328,14 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           />
                           </>)}
                         </div>
+
+                        {/* Guide tour only (Enda, 2026-12-20): this stop's how-to video. */}
+                        {guideTour && (
+                          <WaypointVideoField
+                            value={wp.video_url || ''}
+                            onChange={(url) => updateWaypoint(index, { video_url: url })}
+                          />
+                        )}
 
                         {/* Audio-only blocks — never rendered for a Walk/Hike. */}
                         {audioEnabled && (<>

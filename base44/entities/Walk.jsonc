@@ -94,6 +94,11 @@
       "description": "Narr has marked this translation clone complete \u2014 it now becomes visible to admins for review/publish.",
       "type": "boolean"
     },
+    "guide_tour": {
+      "default": false,
+      "description": "Admin-only. True ONLY for the app's own help guide (Exploring Explore Crete, a Walk/Hike-type tour watched at home): the customer screen then skips Stay Safe Offline, the safety notes, the map and GPS ticking, and each stop shows its video_url. Every real tour keeps Stay Safe Offline (an insurance and, in some countries, legal requirement). Not on the narrator write list, so a narrator can never set it.",
+      "type": "boolean"
+    },
     "image_url": {
       "description": "Main walk image",
       "type": "string"
@@ -400,6 +405,10 @@
             "type": "number"
           },
           "type": {
+            "type": "string"
+          },
+          "video_url": {
+            "description": "Guide tours only (guide_tour): the MP4 how-to video for this stop, uploaded by an Admin, one per language version. Streamed, never part of an offline download. Declared here because Base44 drops any undeclared waypoint field on save.",
             "type": "string"
           },
           "use_bearing": {
