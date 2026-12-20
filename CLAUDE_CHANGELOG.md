@@ -85,6 +85,25 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-20 — Languages: menus follow the phone; spoken language = the one bought (Enda)
+After Dutch and Polish testers were confused by two separate language boxes.
+- LanguageContext: the UI language is always the phone's (navigator.languages, first one
+  the app knows; nb/nn->no, sr/hr/bs->sh, iw->he; otherwise English). The old saved
+  choices (mc_ui_lang, mc_narration_lang) are no longer read and are cleared once.
+  New per-tour pick: tourLangPicks / setTourLangPick, kept on the device (mc_tour_lang_picks).
+- Home: both language boxes removed. The catalogue gets the phone language plus
+  tourLangPicks; an open tour is swapped for its fresh entry after a reload.
+- WalkDetail: "Spoken language" choice (only when the tour has 2+ languages) lets a
+  customer choose WHICH language to buy (e.g. French when Polish doesn't exist). Home
+  passes it only while the customer owns no language of that tour (Admins always), so
+  after buying, the bought language is simply what they hear. Never shown in My Library.
+  New text key detail.spokenLanguage (en, nl, cs; others fall back to English).
+- getWalkCatalog: a per-tour pick wins for that tour when published (same as the old
+  explicit app-wide pick); otherwise owned language, phone language, English, others.
+  REDEPLOY: getWalkCatalog.
+Files: src/lib/i18n/{LanguageContext.jsx,index.js}, src/pages/Home.jsx,
+src/components/walks/WalkDetail.jsx, base44/functions/getWalkCatalog/entry.ts.
+
 ## 2026-12-20 — Guide tour (app help guide) with one video per stop (Enda)
 For "Exploring Explore Crete" only: a Walk/Hike-type tour watched at home, one how-to
 video per stop. Every real tour keeps Stay Safe Offline + safety notes (insurance and, in

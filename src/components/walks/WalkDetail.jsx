@@ -5,7 +5,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   X, Clock, Route, TrendingUp, MapPin, AlertTriangle,
   Eye, Droplets, TreePine, Navigation, Crosshair, ShieldAlert,
-  CheckCircle2, Circle, RotateCcw, Mountain, FlaskConical, Home, ChevronRight, Camera
+  CheckCircle2, Circle, RotateCcw, Mountain, FlaskConical, Home, ChevronRight, Camera, Languages
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import WalkDetailMap from '../map/WalkDetailMap';
@@ -20,6 +20,7 @@ import { getWaypointImages, getWaypointCaptions } from '@/lib/waypointImages';
 import WaypointPhotoLightbox from './WaypointPhotoLightbox';
 import WalkPaywall from './WalkPaywall';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
+import { UI_LANGUAGES } from '@/lib/i18n';
 import { useOfflineWalks } from '../offline/useOfflineWalks';
 import { useAuth } from '@/lib/AuthContext';
 import { getDeviceId } from '@/lib/deviceId';
@@ -85,7 +86,7 @@ const REACHED_STALE_MS = 18 * 60 * 60 * 1000;
 // the editor has no offline download and no safety-confirmation flow — so without this
 // the map and waypoint list never rendered at all (Enda's report on KIS, 2026-10-12).
 // In preview mode both are always shown; nothing customer-facing changes.
-export default function WalkDetail({ walk, onClose, accessible = true, allWalks = [], onSelectRelatedWalk, previewMode = false }) {
+export default function WalkDetail({ walk, onClose, accessible = true, allWalks = [], onSelectRelatedWalk, previewMode = false, onPickLanguage = null, languageLoading = false }) {
   const [followGps, setFollowGps] = React.useState(false);
   const [started, setStarted] = React.useState(false);
   // GUIDE tour (Enda, 2026-12-20): the app's own help guide, "Exploring Explore Crete", is
@@ -471,6 +472,33 @@ export default function WalkDetail({ walk, onClose, accessible = true, allWalks 
                   <p className="text-violet-900 text-sm font-semibold break-words">{t('detail.draftPreviewTitle')}</p>
                   <p className="text-violet-800 text-sm break-words">{t('detail.draftPreviewMessage')}</p>
                 </div>
+              </div>
+            )}
+
+            {/* Spoken language of THIS tour (Enda, 2026-12-20). Menus follow the phone; the tour
+                is shown in the phone's language when that version exists, otherwise English.
+                Before buying, the customer can pick any other language THIS tour exists in (a
+                Polish tester who prefers French to English, say) — that is the language they
+                then buy. Once they own a language of the tour, that is what they hear, and Home
+                no longer passes onPickLanguage (Admins keep it, to check each version). Only
+                offered where the tour has more than one language; My Library never passes it. */}
+            {onPickLanguage && (walk._available_langs || []).length > 1 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <Languages className="w-4 h-4 text-gray-500 shrink-0" />
+                <label htmlFor="tour-spoken-language" className="text-sm text-gray-700">{t('detail.spokenLanguage')}</label>
+                <select
+                  id="tour-spoken-language"
+                  value={walk._active_lang || 'English'}
+                  disabled={languageLoading}
+                  onChange={(e) => onPickLanguage(e.target.value)}
+                  className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 disabled:opacity-60"
+                >
+                  {[...walk._available_langs].sort((a, b) => a.localeCompare(b)).map((name) => {
+                    const def = UI_LANGUAGES.find((l) => l.name === name);
+                    return <option key={name} value={name}>{def ? def.native : name}</option>;
+                  })}
+                </select>
+                {languageLoading && <span className="text-xs text-gray-500">{t('common.loading')}</span>}
               </div>
             )}
 

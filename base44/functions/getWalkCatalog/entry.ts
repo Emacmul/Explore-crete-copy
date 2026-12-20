@@ -120,6 +120,16 @@ export default async function(req) {
     // revocation check that the email-bearing path goes through.
     let email = await verifyEmailFromToken(body.token, Deno.env.get('WC_SITE_URL'));
     const narrationLang = body.narrationLang || 'English';
+    // Per-tour spoken-language picks from the app (2026-12-20): { [tour family id]: 'French' }.
+    // The app no longer has an app-wide narration box; a customer picks another language on
+    // the tour itself, and that pick wins for THAT tour only (when it is published), exactly
+    // like the old explicit app-wide pick did. Anything that isn't a plain object is ignored.
+    const tourLangPicks = (body.tourLangPicks && typeof body.tourLangPicks === 'object' && !Array.isArray(body.tourLangPicks))
+      ? body.tourLangPicks : {};
+    const pickFor = (fid: any) => {
+      const v = tourLangPicks[String(fid)];
+      return typeof v === 'string' && v.trim() ? v.trim() : null;
+    };
 
     // Fallback for the email-free / unmatched-email token shapes (per Enda, 2026-09-20):
     // identify the AppUser by the WordPress user id inside a token WordPress itself
@@ -310,10 +320,11 @@ export default async function(req) {
         // master wins (so an admin testing the master is never shown an old English clone).
         const otherClones = [...fam.clones].sort((a, b) =>
           (a.target_language || '').localeCompare(b.target_language || ''));
-        const adminWantsMaster = isAdmin && fam.original && String(narrationLang).toLowerCase() === 'english';
+        const adminLang = pickFor(familyId) || narrationLang;
+        const adminWantsMaster = isAdmin && fam.original && String(adminLang).toLowerCase() === 'english';
         const active =
           (adminWantsMaster ? fam.original : null) ||
-          fam.clones.find(c => c.target_language === narrationLang) ||
+          fam.clones.find(c => c.target_language === adminLang) ||
           fam.original ||
           otherClones[0] ||
           null;
@@ -433,10 +444,13 @@ export default async function(req) {
           toEmit = ownedLangs;
         } else {
           const order = [];
-          for (const l of [narrationLang, 'English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
+          const picked = pickFor(familyId);
+          for (const l of [picked || narrationLang, 'English', ...[...langs].sort((a, b) => a.localeCompare(b))]) {
             if (!order.includes(l)) order.push(l);
           }
-          const explicitPick = body.narrationExplicit === true && resolveLang(narrationLang) ? narrationLang : null;
+          const explicitPick = (picked && resolveLang(picked))
+            ? picked
+            : (body.narrationExplicit === true && resolveLang(narrationLang) ? narrationLang : null);
           const preferred = explicitPick
             || order.find((l) => ownedLangs.includes(l))
             || order.find((l) => resolveLang(l));

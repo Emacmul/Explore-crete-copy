@@ -4,7 +4,27 @@ import { translations, LANGUAGE_NAME_BY_CODE, UI_LANGUAGES } from './index';
 
 const STORAGE_KEY = 'mc_ui_lang';
 const NARRATION_KEY = 'mc_narration_lang';
+const TOUR_PICKS_KEY = 'mc_tour_lang_picks';
 const DEFAULT_LANG = 'en';
+
+// The app's menus and buttons follow the PHONE's language (Enda, 2026-12-20, after Dutch and
+// Polish testers were confused by a separate language box). The first of the phone's
+// languages the app knows wins; a phone language the app doesn't have falls back to English.
+// Old phone codes are mapped to the ones the app uses (Norwegian Bokmal/Nynorsk -> no,
+// Serbian/Croatian/Bosnian -> sh, the old Hebrew code iw -> he).
+const PHONE_CODE_ALIASES = { nb: 'no', nn: 'no', sr: 'sh', hr: 'sh', bs: 'sh', iw: 'he' };
+export function detectPhoneLang() {
+  try {
+    const list = (typeof navigator !== 'undefined' && (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language])) || [];
+    for (const raw of list) {
+      if (!raw) continue;
+      const base = String(raw).toLowerCase().split(/[-_]/)[0];
+      const code = PHONE_CODE_ALIASES[base] || base;
+      if (UI_LANGUAGES.some((l) => l.code === code)) return code;
+    }
+  } catch { /* fall through */ }
+  return DEFAULT_LANG;
+}
 
 const LanguageContext = createContext(null);
 
@@ -22,11 +42,18 @@ const LanguageContext = createContext(null);
 // baseline for the current language, then English, then the raw key — so an untranslated
 // or uncorrected key degrades gracefully instead of showing a broken token.
 export function LanguageProvider({ children }) {
-  const [lang, setLangState] = useState(() => {
-    try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_LANG; } catch { return DEFAULT_LANG; }
-  });
-  const [narrationPref, setNarrationPrefState] = useState(() => {
-    try { return localStorage.getItem(NARRATION_KEY) || null; } catch { return null; }
+  // Always the phone's language now — an older stored choice (mc_ui_lang) is no longer read.
+  const [lang, setLangState] = useState(() => detectPhoneLang());
+  // The old app-wide narration box is gone (2026-12-20): a tour is spoken in the phone's
+  // language when that version exists, otherwise in English, unless the customer picks
+  // another of THAT tour's languages on the tour itself (tourLangPicks below).
+  const [narrationPref, setNarrationPrefState] = useState(null);
+  // Per-tour spoken-language choice: { [tour family id]: 'French' }. Kept on this device.
+  const [tourLangPicks, setTourLangPicksState] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(TOUR_PICKS_KEY) || '{}');
+      return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    } catch { return {}; }
   });
   const [overrides, setOverrides] = useState({});
 
@@ -56,7 +83,22 @@ export function LanguageProvider({ children }) {
 
   const setLang = useCallback((next) => {
     setLangState(next);
-    try { localStorage.setItem(STORAGE_KEY, next); } catch { /* ignore */ }
+  }, []);
+
+  // Clear the old saved app-wide choices once, so nothing on this device still refers to them.
+  useEffect(() => {
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(NARRATION_KEY); } catch { /* ignore */ }
+  }, []);
+
+  // Pick (or, with null, clear) the spoken language of ONE tour.
+  const setTourLangPick = useCallback((familyId, language) => {
+    if (!familyId) return;
+    setTourLangPicksState((prev) => {
+      const next = { ...prev };
+      if (language) next[familyId] = language; else delete next[familyId];
+      try { localStorage.setItem(TOUR_PICKS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
   }, []);
 
   const setNarrationPref = useCallback((name) => {
@@ -86,8 +128,8 @@ export function LanguageProvider({ children }) {
   }, [lang, overrides]);
 
   const value = useMemo(
-    () => ({ lang, setLang, t, reloadTranslations: loadOverrides, narrationPref, effectiveNarrationLang, setNarrationPref }),
-    [lang, setLang, t, loadOverrides, narrationPref, effectiveNarrationLang, setNarrationPref]
+    () => ({ lang, setLang, t, reloadTranslations: loadOverrides, narrationPref, effectiveNarrationLang, setNarrationPref, tourLangPicks, setTourLangPick }),
+    [lang, setLang, t, loadOverrides, narrationPref, effectiveNarrationLang, setNarrationPref, tourLangPicks, setTourLangPick]
   );
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }
@@ -98,6 +140,7 @@ export function useLanguage() {
     return {
       lang: 'en', setLang: () => {}, t: (k) => k, reloadTranslations: async () => {},
       narrationPref: null, effectiveNarrationLang: 'English', setNarrationPref: () => {},
+      tourLangPicks: {}, setTourLangPick: () => {},
     };
   }
   return ctx;

@@ -19,17 +19,16 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@
 import InstallPrompt from '../components/InstallPrompt';
 import PermissionSetup from '../components/onboarding/PermissionSetup';
 import { requestPermissionSetup } from '../lib/permissionReset';
-import LanguagePicker from '@/components/ui/LanguagePicker';
-import NarrationLanguagePicker from '@/components/ui/NarrationLanguagePicker';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 
 export default function Home() {
   const { user, logout, token } = useAuth();
-  const { t, effectiveNarrationLang, narrationPref } = useLanguage();
-  // True only when the customer picked a narration language themselves (the picker's
-  // "match my app language" option clears it). The catalogue then serves THAT language even
-  // if they own a different one, so a teaser for it can carry its own Buy button.
-  const narrationExplicit = !!narrationPref;
+  const { t, effectiveNarrationLang, tourLangPicks, setTourLangPick } = useLanguage();
+  // Languages (Enda, 2026-12-20): menus follow the phone; a tour is spoken in the phone's
+  // language when that version exists, otherwise English (getWalkCatalog's own order). The
+  // customer can pick another of a tour's languages on the tour itself — that per-tour pick
+  // (tourLangPicks) is sent along, and the catalogue serves THAT language for that tour even
+  // if they own a different one, so a teaser for it carries its own Buy button.
   const [isLoading, setIsLoading] = useState(true);
   const [selectedWalk, setSelectedWalk] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -96,19 +95,19 @@ export default function Home() {
   // (they log in through WordPress only). The server decides entitlement by email; the
   // browser never sees protected fields for walks it doesn't own.
   const { data: walks = [], isLoading: walksLoading, refetch: refetchWalks, isFetching: walksRefreshing } = useQuery({
-    queryKey: ['walkCatalog', token, effectiveNarrationLang, narrationExplicit],
-    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang, narrationExplicit })).data.walks || [],
+    queryKey: ['walkCatalog', token, effectiveNarrationLang, tourLangPicks],
+    queryFn: async () => (await base44.functions.invoke('getWalkCatalog', { token, narrationLang: effectiveNarrationLang, tourLangPicks })).data.walks || [],
     enabled: !!user && !!token,
   });
 
-  // The languages that actually have a published narration somewhere in the loaded
-  // catalogue — feeds the narration picker so it never offers a language nothing is
-  // available in. English (the original) is always present.
-  const availableNarrationLangs = useMemo(() => {
-    const set = new Set(['English']);
-    walks.forEach(w => (w._available_langs || []).forEach(l => set.add(l)));
-    return [...set];
-  }, [walks]);
+  // When the catalogue reloads (e.g. after picking another spoken language for the open
+  // tour), the open tour is swapped for its fresh entry — same tour (the id is the tour's
+  // stable family id in every language), now in the newly picked language.
+  useEffect(() => {
+    if (!selectedWalk) return;
+    const fresh = walks.find(w => w.id === selectedWalk.id);
+    if (fresh && fresh !== selectedWalk) setSelectedWalk(fresh);
+  }, [walks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!walks.length || updatingRef.current) return;
@@ -382,15 +381,6 @@ export default function Home() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Stacked, not side-by-side — two full-width dropdowns sitting next to each
-                other in an already-crowded header was pushing things wide enough to wrap
-                and overlap the title/tagline on narrower screens. Stacking them keeps the
-                same total content but in a much narrower horizontal footprint. */}
-            <div className="flex flex-col gap-1.5">
-              <LanguagePicker />
-              <NarrationLanguagePicker availableLangs={availableNarrationLangs} />
-            </div>
-
             <div className="hidden sm:flex items-center gap-2 text-sm text-gray-600">
               <User className="w-4 h-4" />
               <span>{user?.full_name || user?.email}</span>
@@ -517,6 +507,14 @@ export default function Home() {
                     accessible={selectedWalk._accessible ?? true}
                     allWalks={walks}
                     onSelectRelatedWalk={handleWalkSelect}
+                    // The spoken-language choice is for picking WHICH language to buy (Enda,
+                    // 2026-12-20): once a customer owns a language of this tour, that is the
+                    // one they hear, so the choice is gone. Admins keep it, to check every
+                    // language version in the real app.
+                    onPickLanguage={((userRole === 'admin' || userRole === 'super_admin') || !(selectedWalk._owned_langs || []).length)
+                      ? (language) => setTourLangPick(selectedWalk.id, language)
+                      : null}
+                    languageLoading={walksRefreshing}
                   />
                 </motion.div>
               ) : (
