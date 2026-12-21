@@ -14,9 +14,13 @@ import { resolveInterfaceEditor } from '../../shared/interfaceAdminGate.ts';
 // which can produce a hundred-plus translated strings at once — saving those one at a time
 // through saveTranslation would mean a hundred-plus separate round trips for a single button
 // click. Writes exactly the same Translation records, through the same asServiceRole path,
-// that a narrator's own manual per-key correction (saveTranslation) would — a seeded string
-// and a hand-corrected one are indistinguishable once saved, which is the point: seeding just
-// gives a narrator something real to start correcting from instead of raw English.
+// that a narrator's own manual per-key correction (saveTranslation) would, except that each
+// one is marked needs_review: true (2026-12-21), so the UI Translations page can show it in
+// its own "New texts to check" box until a person saves it (saveTranslation clears the mark).
+//
+// Only fills gaps: a text that already has a translation is left alone. The page only ever
+// asks for missing ones, so finding one here means somebody typed it in by hand while the
+// auto-translate was still running — their wording wins.
 //
 // Auth mirrors saveTranslation exactly (narrator, admin or super_admin via email+narrToken,
 // or a genuine Base44 admin session for platform-level tooling) since this is the same
@@ -55,12 +59,13 @@ export default async function(req) {
     const authorizedEmail = editor.email;
 
     // --- upsert every (key, lang) pair ---
-    const keys = Object.keys(entries).filter(k => typeof entries[k] === 'string' && entries[k].trim());
-    const existing = await base44.asServiceRole.entities.Translation.filter({ lang });
+    const existing = await base44.asServiceRole.entities.Translation.filter({ lang }, '-updated_date', 5000);
     const byKey: Record<string, any> = {};
     for (const r of (Array.isArray(existing) ? existing : [])) {
       if (r && r.key) byKey[r.key] = r;
     }
+    const keys = Object.keys(entries).filter(k =>
+      typeof entries[k] === 'string' && entries[k].trim() && !String(byKey[k]?.value || '').trim());
 
     let saved = 0;
     const errors: { key: string; error: string }[] = [];
@@ -75,9 +80,9 @@ export default async function(req) {
         const value = entries[key];
         const record = byKey[key];
         if (record) {
-          await base44.asServiceRole.entities.Translation.update(record.id, { value, edited_by_email: authorizedEmail });
+          await base44.asServiceRole.entities.Translation.update(record.id, { value, edited_by_email: authorizedEmail, needs_review: true });
         } else {
-          await base44.asServiceRole.entities.Translation.create({ key, lang, value, edited_by_email: authorizedEmail });
+          await base44.asServiceRole.entities.Translation.create({ key, lang, value, edited_by_email: authorizedEmail, needs_review: true });
         }
       }));
       for (let j = 0; j < results.length; j++) {

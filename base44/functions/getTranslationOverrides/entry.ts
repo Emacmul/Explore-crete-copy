@@ -18,7 +18,7 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // Security (2026-09-24 review, "public data leak" finding): this endpoint is deliberately
 // unauthenticated — every customer's app loads UI overrides through it, with no Base44
 // session of their own — so it must serve ONLY the public override fields
-// (key/lang/value). The stored records also carry edited_by_email and internal
+// (key/lang/value, plus the harmless "still to check" mark needs_review). The stored records also carry edited_by_email and internal
 // description notes; those never leave the server through this path, so an anonymous
 // caller can't harvest narrator/admin email addresses. The admin/narrator editing tool
 // doesn't need them either (it displays only key/lang/value), and any genuine need for
@@ -47,7 +47,7 @@ export default async function(req) {
     do {
       const page = await base44.asServiceRole.entities.Translation.list({
         sort: '-updated_date', limit: 1000, cursor,
-        fields: ['key', 'lang', 'value'],
+        fields: ['key', 'lang', 'value', 'needs_review'],
       });
       all.push(...(page.items || []));
       cursor = page.next_cursor;
@@ -59,7 +59,9 @@ export default async function(req) {
       id: r.id,
       key: r.key,
       lang: r.lang,
-      value: r.value
+      value: r.value,
+      // Only sent when true, to keep every customer's download as small as it was.
+      ...(r.needs_review === true ? { needs_review: true } : {})
     }));
     return Response.json({ translations });
   } catch (error) {

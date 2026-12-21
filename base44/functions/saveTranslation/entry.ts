@@ -52,21 +52,26 @@ export default async function(req) {
 
     // --- upsert or delete the override for (key, lang) ---
     const existing = await base44.asServiceRole.entities.Translation.filter({ key, lang });
-    const record = Array.isArray(existing) ? existing[0] : null;
+    // Normally there is one record. Two people auto-translating at the same moment can leave
+    // a double, so every copy is updated or removed — otherwise the other copy would keep
+    // showing up as "still to check" however often it was saved.
+    const records = Array.isArray(existing) ? existing : [];
 
     if (mode === 'delete') {
-      if (record) await base44.asServiceRole.entities.Translation.delete(record.id);
-      return Response.json({ ok: true, deleted: !!record });
+      for (const r of records) await base44.asServiceRole.entities.Translation.delete(r.id);
+      return Response.json({ ok: true, deleted: records.length > 0 });
     }
 
     if (typeof value !== 'string' || !value.trim()) {
       return Response.json({ error: 'value is required' }, { status: 400 });
     }
 
-    if (record) {
-      await base44.asServiceRole.entities.Translation.update(record.id, { value, edited_by_email: authorizedEmail });
+    // A person saved this text, so it has been checked (2026-12-21).
+    const fields = { value, edited_by_email: authorizedEmail, needs_review: false };
+    if (records.length > 0) {
+      for (const r of records) await base44.asServiceRole.entities.Translation.update(r.id, fields);
     } else {
-      await base44.asServiceRole.entities.Translation.create({ key, lang, value, edited_by_email: authorizedEmail });
+      await base44.asServiceRole.entities.Translation.create({ key, lang, ...fields });
     }
     return Response.json({ ok: true });
   } catch (error) {

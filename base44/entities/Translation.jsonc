@@ -43,6 +43,11 @@
       "type": "string",
       "description": "Email of the admin/narrator who last saved this override. Never served to clients \u2014 getTranslationOverrides (the only read path, used by the customer app and the editing tool alike) strips it from every response (2026-09-24 security review), and direct entity reads are admin-only via RLS."
     },
+    "needs_review": {
+      "type": "boolean",
+      "default": false,
+      "description": "True while this text is a machine translation nobody has checked yet. Set by saveTranslationsBulk, cleared by saveTranslation; the UI Translations page shows these in their own box."
+    },
     "description": {
       "type": "string",
       "maxLength": 1000,

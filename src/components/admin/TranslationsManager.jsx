@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,15 +16,29 @@ import { humanizeFnError, isRecognizedFnErrorMessage, getFnErrorMessage } from '
 // field per language. Save writes a Translation override; Revert deletes it so the
 // baseline shows again. Overrides go live for all customers on next app load.
 //
+// Texts nobody has looked at yet sit in their own "New texts to check" box above the main
+// list (Enda, 2026-12-21): auto-translated ones carry needs_review on their Translation
+// record until somebody saves them, and untranslated ones are there because they still
+// need a translation at all. Saving either one moves it to the main list.
+//
 // Admins (reached via /Admin) authorize through their Base44 session. Narrators (reached
 // via the Narr button, no Base44 session) authorize through the session token narrLogin
 // issued at the moment they logged into Narr Studio — the actual password check happened
 // there, once; nothing here re-asks for it. That token lives on `user` for as long as
 // this browser tab's session lasts.
+
+// A–Z by the English text. Opening quote marks and emoji are ignored ("🎉 Walk complete!"
+// sorts under W); texts sharing the same English fall back to their key so the order never
+// jumps about.
+const sortText = (key) => String(translations.en[key] ?? key).replace(/^[^\p{L}\p{N}{]+/u, '');
+const byEnglish = (a, b) =>
+  sortText(a).localeCompare(sortText(b), 'en', { sensitivity: 'base', numeric: true }) || a.localeCompare(b);
+
 export default function TranslationsManager({ authMode, user }) {
   const { reloadTranslations } = useLanguage();
   const [activeLang, setActiveLang] = useState('nl');
   const [overrides, setOverrides] = useState({});
+  const [needsReview, setNeedsReview] = useState({}); // { lang: { key: true } }
   const [drafts, setDrafts] = useState({});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -37,16 +51,26 @@ export default function TranslationsManager({ authMode, user }) {
   const isNarr = authMode === 'narr';
   const { keys: apiKeys } = useNarratorApiKeys();
 
+  // Only the newest answer from the server may update the screen: an older, slower one
+  // would briefly put a text that was just saved back into the "to check" box.
+  const loadSeq = useRef(0);
+
+  // Deliberately leaves `drafts` alone: this runs after every save, and wiping them here
+  // threw away whatever was typed but not yet saved in every OTHER box (2026-12-21).
   const load = async () => {
+    const seq = ++loadSeq.current;
     const res = await base44.functions.invoke('getTranslationOverrides', {});
     const list = res?.data?.translations || [];
+    if (seq !== loadSeq.current) return;
     const ov = {};
+    const review = {};
     for (const r of (list || [])) {
       if (!r || !r.key || !r.lang) continue;
       (ov[r.lang] = ov[r.lang] || {})[r.key] = r.value;
+      if (r.needs_review === true) (review[r.lang] = review[r.lang] || {})[r.key] = true;
     }
     setOverrides(ov);
-    setDrafts({});
+    setNeedsReview(review);
     setLoading(false);
   };
 
@@ -60,6 +84,8 @@ export default function TranslationsManager({ authMode, user }) {
   // of newer keys added after those blocks were last touched, so this can be non-empty for
   // any language including nl/cs.
   const isMissing = (lang, key) => translations[lang]?.[key] === undefined && !overrides[lang]?.[key];
+  const isToCheck = (lang, key) => !!needsReview[lang]?.[key];
+  const isNew = (lang, key) => isMissing(lang, key) || isToCheck(lang, key);
   const missingKeysForLang = useMemo(
     () => Object.keys(translations.en).filter(k => isMissing(activeLang, k)),
     [activeLang, overrides]
@@ -115,6 +141,15 @@ export default function TranslationsManager({ authMode, user }) {
   }, [activeLang, overrides, drafts]);
   const setDraft = (lang, key, v) => {
     setDrafts(prev => ({ ...prev, [lang]: { ...(prev[lang] || {}), [key]: v } }));
+  };
+  const clearDraft = (lang, key, onlyIf) => {
+    setDrafts(prev => {
+      if (prev[lang]?.[key] === undefined) return prev;
+      // Typed on while the save was still running: keep the newer text as unsaved.
+      if (onlyIf !== undefined && prev[lang][key] !== onlyIf) return prev;
+      const { [key]: _gone, ...rest } = prev[lang];
+      return { ...prev, [lang]: rest };
+    });
   };
   const isDirty = (lang, key) => draftValue(lang, key) !== currentValue(lang, key);
   const hasOverride = (lang, key) => !!overrides[lang]?.[key];
@@ -190,7 +225,7 @@ export default function TranslationsManager({ authMode, user }) {
   const keys = useMemo(() => {
     const all = Object.keys(translations.en);
     const q = search.trim().toLowerCase();
-    if (!q) return all;
+    if (!q) return all.sort(byEnglish);
     const found = new Set();
     const qOriginal = search.trim();
     for (const k of all) {
@@ -217,9 +252,14 @@ export default function TranslationsManager({ authMode, user }) {
         break;
       }
     }
-    // Keep the app's own order, so a text and the word filling its gap sit close together.
-    return all.filter((k) => found.has(k));
+    return all.filter((k) => found.has(k)).sort(byEnglish);
   }, [search, activeLang, overrides]);
+  const newKeys = keys.filter((k) => isNew(activeLang, k));
+  const mainKeys = keys.filter((k) => !isNew(activeLang, k));
+  // Counted over everything, not just what the search shows.
+  const toCheckCount = Object.keys(translations.en).filter((k) => isToCheck(activeLang, k)).length;
+  const newCount = toCheckCount + missingKeysForLang.length;
+  const activeLangName = LANGUAGE_NAME_BY_CODE[activeLang] || activeLang;
 
   // A plain-language note for the pieces of a built-up text (shown under the key).
   const pieceNote = (key) => {
@@ -240,39 +280,65 @@ export default function TranslationsManager({ authMode, user }) {
     narrToken: isNarr ? user?.token : undefined,
   });
 
+  // The save itself has already worked by the time this runs, so a failed refresh must not
+  // be reported as a failed save.
+  const refreshQuietly = async () => {
+    try { await load(); await reloadTranslations(); } catch { /* the screen is already right */ }
+  };
+  // Show the result straight away instead of waiting for the whole list to be fetched again.
+  const applyLocally = (lang, key, value) => {
+    loadSeq.current++; // anything still on its way from the server is now out of date
+    const withKey = (prev, v) => {
+      const { [key]: _old, ...rest } = prev[lang] || {};
+      return { ...prev, [lang]: v === undefined ? rest : { ...rest, [key]: v } };
+    };
+    setOverrides(prev => withKey(prev, value));
+    setNeedsReview(prev => withKey(prev, undefined));
+  };
+
   const save = async (key) => {
+    const lang = activeLang;
+    const value = draftValue(lang, key);
     setSavingKey(key);
     try {
-      const res = await call({ key, lang: activeLang, value: draftValue(activeLang, key) });
+      const res = await call({ key, lang, value });
       const data = res.data || {};
       if (data.ok) {
-        toast({ title: 'Saved', description: `${activeLang}: ${key}` });
-        await load();
-        await reloadTranslations();
+        applyLocally(lang, key, value);
+        clearDraft(lang, key, value);
+        toast({ title: 'Saved', description: `${LANGUAGE_NAME_BY_CODE[lang] || lang}: “${value}”` });
+        await refreshQuietly();
       } else {
-        toast({ variant: 'destructive', title: 'Save failed', description: humanizeFnError(data.error) });
+        toast({ variant: 'destructive', title: 'Not saved', description: humanizeFnError(data.error) });
       }
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Save failed', description: getFnErrorMessage(err) });
+      toast({ variant: 'destructive', title: 'Not saved', description: getFnErrorMessage(err) });
     } finally {
       setSavingKey(null);
     }
   };
 
   const revert = async (key) => {
+    const lang = activeLang;
     setSavingKey(key);
     try {
-      const res = await call({ key, lang: activeLang, mode: 'delete' });
+      const res = await call({ key, lang, mode: 'delete' });
       const data = res.data || {};
       if (data.ok) {
-        toast({ title: 'Reverted', description: `${activeLang}: ${key} → baseline` });
-        await load();
-        await reloadTranslations();
+        applyLocally(lang, key, undefined);
+        clearDraft(lang, key);
+        toast({
+          title: 'Undone',
+          description: translations[lang]?.[key] !== undefined
+            ? 'The original text is back.'
+            : 'The translation is removed. The text is back in the “New texts to check” box.',
+        });
+        await refreshQuietly();
       } else {
-        toast({ variant: 'destructive', title: 'Revert failed', description: humanizeFnError(data.error) });
+        toast({ variant: 'destructive', title: 'Could not undo', description: humanizeFnError(data.error) });
       }
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Revert failed', description: getFnErrorMessage(err) });
+      toast({ variant: 'destructive', title: 'Could not undo', description: getFnErrorMessage(err) });
     } finally {
       setSavingKey(null);
     }
@@ -338,7 +404,6 @@ export default function TranslationsManager({ authMode, user }) {
     let remaining = missingKeys;
     let totalSaved = 0;
     let totalFailed = 0;
-    let totalGoogleFallback = 0;
     const failureReasons = new Set();
     // Per Enda: this only needs to run once per language, and he'd rather wait it out than pay
     // Groq for a higher rate limit — so this is generous on purpose. Worst case (a full ~200-key
@@ -386,7 +451,7 @@ export default function TranslationsManager({ authMode, user }) {
         // genuine Groq rate limit, rather than stopping and showing something cryptic.
         if (!isRecognizedFnErrorMessage(data.error) && unknownErrorRetries < MAX_UNKNOWN_ERROR_RETRIES) {
           unknownErrorRetries++;
-          onProgress?.(`Briefly paused (looks like the app's own server, not Groq or Google) — waiting ${Math.round(UNKNOWN_ERROR_WAIT_MS / 1000)}s before continuing (${remaining.length} string${remaining.length === 1 ? '' : 's'} left for ${targetLanguageName})…`);
+          onProgress?.(`Short pause. Going on in ${Math.round(UNKNOWN_ERROR_WAIT_MS / 1000)} seconds. Still to do in ${targetLanguageName}: ${remaining.length}.`);
           await sleep(UNKNOWN_ERROR_WAIT_MS);
           round--; // this attempt didn't count against the real rate-limit wait budget
           continue;
@@ -395,7 +460,6 @@ export default function TranslationsManager({ authMode, user }) {
         totalFailed += remaining.length;
         break;
       }
-      totalGoogleFallback += data.google_translated_count || 0;
 
       const produced = data.translations || {};
       if (Object.keys(produced).length > 0) {
@@ -406,12 +470,12 @@ export default function TranslationsManager({ authMode, user }) {
           }, 45000, 'Saving');
           saveData = saveRes.data || {};
         } catch (invokeErr) {
-          const err = new Error(`Translations are being produced but NOT saved — saveTranslationsBulk failed (${invokeErr?.message || 'unknown error'}). Stopping rather than spending more Groq calls on translations that can't be persisted. Double-check saveTranslationsBulk is actually deployed in Base44 — it's a separate, newer function from seedUiTranslations and needs its own create-then-redeploy pass, not just a refresh.`);
+          const err = new Error(`The new translations could not be saved, so I stopped. Please tell Enda. (Technical detail: saveTranslationsBulk — ${invokeErr?.message || 'unknown error'})`);
           err.fatal = true;
           throw err;
         }
         if (saveData.error) {
-          const err = new Error(`Translations are being produced but NOT saved (saveTranslationsBulk says: ${saveData.error}). Stopping rather than spending more Groq calls on translations that can't be persisted. Double-check saveTranslationsBulk is actually deployed in Base44 — it's a separate, newer function from seedUiTranslations and needs its own create-then-redeploy pass, not just a refresh.`);
+          const err = new Error(`The new translations could not be saved, so I stopped. Please tell Enda. (Technical detail: saveTranslationsBulk — ${saveData.error})`);
           err.fatal = true;
           throw err;
         }
@@ -438,7 +502,7 @@ export default function TranslationsManager({ authMode, user }) {
       }
       if (round === MAX_ROUNDS) {
         totalFailed += rateLimited.length;
-        failureReasons.add(`Still rate-limited on ${rateLimited.length} string(s) after ${MAX_ROUNDS} waits — Groq's per-minute budget for this key is genuinely this tight. Just run Auto-translate again later; it'll pick up only what's still missing.`);
+        failureReasons.add(`Groq is too busy right now. ${rateLimited.length} text${rateLimited.length === 1 ? ' is' : 's are'} still not translated. Click Auto-translate again later. It only does the ones that are left.`);
         break;
       }
       // Cap raised from 70s to 3 minutes: a live run showed Groq itself reporting
@@ -463,14 +527,14 @@ export default function TranslationsManager({ authMode, user }) {
       // came back rate-limited — so "keys_tried: 2" here is proof both were attempted this
       // round, not a guess (see groqKeyRotation.ts / seedUiTranslations comments for why).
       const keysTried = data.keys_tried || 1;
-      const keysNote = keysTried > 1 ? ` — both of your ${keysTried} Groq keys are currently rate-limited` : '';
-      onProgress?.(`Rate limit reached — waiting ${waitS}s before continuing${clamped ? ` (Groq actually asked for ${rawRetryS}s — capped at 3 min)` : ''}${keysNote} (${rateLimited.length} string${rateLimited.length === 1 ? '' : 's'} left for ${targetLanguageName})…`);
-      if (clamped) failureReasons.add(`Groq asked for a ${rawRetryS}s wait on one round${keysNote} (longer than the 3-minute cap) — worth noting if this keeps happening.`);
+      const keysNote = keysTried > 1 ? ` (both of your Groq keys)` : '';
+      onProgress?.(`Groq asks us to wait${keysNote}. Going on in ${waitS} seconds${clamped ? ` (Groq asked for ${rawRetryS})` : ''}. Still to do in ${targetLanguageName}: ${rateLimited.length}.`);
+      if (clamped) failureReasons.add(`Groq asked for a long wait of ${rawRetryS} seconds${keysNote}. If this keeps happening, please tell Enda.`);
       await sleep(waitMs);
       remaining = rateLimited;
     }
 
-    return { totalSaved, totalFailed, totalGoogleFallback, failureReasons: [...failureReasons] };
+    return { totalSaved, totalFailed, failureReasons: [...failureReasons] };
   };
 
   // Auto-translate every key currently falling back to raw English for activeLang, and save
@@ -489,17 +553,17 @@ export default function TranslationsManager({ authMode, user }) {
     setSeeding(true);
     setSeedWarning('');
     try {
-      const { totalSaved, totalFailed, totalGoogleFallback, failureReasons } = await seedMissingForLanguage(
+      const { totalSaved, totalFailed, failureReasons } = await seedMissingForLanguage(
         activeLang, targetLanguageName, missingKeysForLang, authPayload, setProgressMessage, refreshOverrides
       );
       toast({
         title: 'Auto-translated',
-        description: `Seeded ${totalSaved} of ${missingKeysForLang.length} missing strings for ${targetLanguageName}.${totalGoogleFallback ? ` (${totalGoogleFallback} via Google fallback, Groq was rate-limited.)` : ''}${totalFailed ? ` ${totalFailed} couldn't be translated — fill those in by hand.` : ''}`,
+        description: `${totalSaved} of ${missingKeysForLang.length} texts translated into ${targetLanguageName}. Please check them in the “New texts to check” box.${totalFailed ? ` ${totalFailed} could not be translated. Try again later, or type them in yourself.` : ''}`,
       });
       if (failureReasons.length > 0) setSeedWarning(failureReasons.join(' '));
       await refreshOverrides();
     } catch (err) {
-      toast({ variant: 'destructive', title: 'Auto-translate failed', description: getFnErrorMessage(err) });
+      toast({ variant: 'destructive', title: 'Auto-translate failed', description: err?.fatal ? err.message : getFnErrorMessage(err) });
       await refreshOverrides(); // show whatever DID get saved before the failure, not a stale pre-run view
     } finally {
       setSeeding(false);
@@ -524,7 +588,6 @@ export default function TranslationsManager({ authMode, user }) {
     setSeedWarning('');
     let totalSeeded = 0;
     let totalFailed = 0;
-    let totalGoogleFallbackAll = 0;
     let languagesTouched = 0;
     const warnings = [];
     try {
@@ -533,20 +596,19 @@ export default function TranslationsManager({ authMode, user }) {
         if (missing.length === 0) continue;
         languagesTouched++;
         const targetLanguageName = LANGUAGE_NAME_BY_CODE[l.code] || l.name;
-        setProgressMessage(`Translating ${l.native} — ${missing.length} string${missing.length === 1 ? '' : 's'} (language ${languagesTouched} of ${targets.length})…`);
+        setProgressMessage(`Translating ${l.native}: ${missing.length} text${missing.length === 1 ? '' : 's'}…`);
 
         try {
-          const { totalSaved, totalFailed: langFailed, totalGoogleFallback, failureReasons } = await seedMissingForLanguage(
+          const { totalSaved, totalFailed: langFailed, failureReasons } = await seedMissingForLanguage(
             l.code, targetLanguageName, missing, authPayload,
             (msg) => setProgressMessage(`${l.native}: ${msg}`),
             refreshOverrides
           );
           totalSeeded += totalSaved;
           totalFailed += langFailed;
-          totalGoogleFallbackAll += totalGoogleFallback;
           failureReasons.forEach(r => warnings.push(`${l.native}: ${r}`));
         } catch (langErr) {
-          const humanized = getFnErrorMessage(langErr);
+          const humanized = langErr?.fatal ? langErr.message : getFnErrorMessage(langErr);
           if (langErr?.fatal) {
             // Saving itself is broken — every remaining language would hit the exact same wall,
             // so stop here instead of quietly burning through 20 more Groq passes for nothing
@@ -562,16 +624,16 @@ export default function TranslationsManager({ authMode, user }) {
           // simply left missing, and can be retried later from its own tab or by running "all
           // languages" again.
           totalFailed += missing.length;
-          warnings.push(`${l.native}: auto-translate failed — ${humanized}`);
+          warnings.push(`${l.native}: not translated. ${humanized}`);
         }
       }
 
       if (languagesTouched === 0) {
-        toast({ title: 'Nothing to seed', description: 'Every language already has a baseline or correction for every string.' });
+        toast({ title: 'Nothing to translate', description: 'Every text already has a translation in every language.' });
       } else {
         toast({
-          title: 'Auto-translate all done',
-          description: `Seeded ${totalSeeded} string${totalSeeded === 1 ? '' : 's'} across ${languagesTouched} language${languagesTouched === 1 ? '' : 's'}.${totalGoogleFallbackAll ? ` (${totalGoogleFallbackAll} via Google fallback, Groq was rate-limited.)` : ''}${totalFailed ? ` ${totalFailed} couldn't be translated.` : ''}`,
+          title: 'Auto-translate finished',
+          description: `${totalSeeded} text${totalSeeded === 1 ? '' : 's'} translated in ${languagesTouched} language${languagesTouched === 1 ? '' : 's'}. Each language has its own “New texts to check” box.${totalFailed ? ` ${totalFailed} could not be translated.` : ''}`,
         });
       }
       if (warnings.length > 0) setSeedWarning(warnings.join(' '));
@@ -582,6 +644,66 @@ export default function TranslationsManager({ authMode, user }) {
     }
   };
 
+  // One text with its edit box — the same in the "to check" box and in the main list.
+  const renderRow = (key) => {
+    const dirty = isDirty(activeLang, key);
+    const ov = hasOverride(activeLang, key);
+    const placeholderIssue = placeholderIssues.find(i => i.key === key);
+    const preview = previewValue(activeLang, key);
+    return (
+      <div key={key} className="bg-slate-800 border border-slate-700 rounded-xl p-3">
+        <div className="flex items-center gap-2 mb-2">
+          <span className="font-mono text-xs text-slate-400">{key}</span>
+          {isToCheck(activeLang, key) && <Badge className="text-[10px] bg-amber-900 text-amber-300 border-amber-700">please check</Badge>}
+          {ov && !isToCheck(activeLang, key) && <Badge className="text-[10px] bg-purple-900 text-purple-300 border-purple-700">edited</Badge>}
+          {dirty && <Badge className="text-[10px] bg-amber-900 text-amber-300 border-amber-700">unsaved</Badge>}
+          {isMissing(activeLang, key) && <Badge className="text-[10px] bg-slate-700 text-slate-400 border-slate-600">not translated yet</Badge>}
+          {placeholderIssue && (
+            <Badge className="text-[10px] bg-slate-700 text-slate-300 border-slate-600" title="See the note above the list for exactly what to change.">
+              {placeholderIssue.wrongTokens.length > 0
+                ? `swap ${placeholderIssue.wrongTokens.join(', ')} → ${placeholderIssue.missing.join(', ')}`
+                : `missing ${placeholderIssue.missing.join(', ')}`}
+            </Badge>
+          )}
+        </div>
+        <p className="text-xs text-slate-500 mb-1.5">EN: {englishSource(key)}</p>
+        {pieceNote(key) && (
+          <p className="text-xs text-sky-300 mb-1.5">{pieceNote(key)}</p>
+        )}
+        <div className="flex items-start gap-2">
+          <AutoGrowTextarea
+            value={draftValue(activeLang, key)}
+            onChange={e => setDraft(activeLang, key, e.target.value)}
+            rows={1}
+            className="flex-1 bg-slate-700 border-slate-600 text-white text-sm rounded-md px-2.5 py-2 resize-y min-h-[38px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+          />
+          {/* Per Enda (2026-09-03): after auto-translate already saves everything for a
+              whole language in one go, there was no way to tell, box by box, whether
+              Save still needed clicking — "to click or not to click, that's the
+              question." Greyed out (and unclickable) whenever there's nothing new to
+              save, i.e. the box matches what's actually stored; the moment a narrator
+              types anything different, it lights back up. Same signal the amber
+              "unsaved" tag already gives, just on the button itself where it's acted on.
+              Exception (2026-12-21): a text still to be checked can be saved unchanged —
+              that is how a narrator says "this one is right". */}
+          <Button size="sm" onClick={() => save(key)} disabled={savingKey === key || !(dirty || isToCheck(activeLang, key)) || !draftValue(activeLang, key).trim()} className="bg-emerald-600 hover:bg-emerald-700 gap-1 shrink-0">
+            {savingKey === key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save
+          </Button>
+          {ov && !isToCheck(activeLang, key) && (
+            <Button size="sm" variant="outline" onClick={() => revert(key)} disabled={savingKey === key} title={translations[activeLang]?.[key] !== undefined ? 'Put the original text back' : 'Remove this translation. Customers see English until there is a new one.'} className="bg-slate-800 border-slate-600 text-slate-300 hover:bg-slate-700 gap-1 shrink-0">
+              <RotateCcw className="w-3.5 h-3.5" /> Undo
+            </Button>
+          )}
+        </div>
+        {preview !== null && (
+          <p className="text-xs text-slate-500 mt-1.5">
+            What a customer would actually see: <span className="text-emerald-400">“{preview}”</span>
+          </p>
+        )}
+      </div>
+    );
+  };
+
   if (loading) {
     return <div className="flex items-center gap-2 text-slate-400 py-10"><Loader2 className="w-5 h-5 animate-spin" /> Loading translations…</div>;
   }
@@ -590,12 +712,12 @@ export default function TranslationsManager({ authMode, user }) {
     <div className="space-y-4 max-w-3xl mx-auto">
       <div>
         <h2 className="text-lg font-bold text-white mb-1 flex items-center gap-2"><Languages className="w-5 h-5 text-purple-400" /> UI Translations</h2>
-        <p className="text-sm text-slate-400">Correct any string that reads unnaturally. Overrides go live for all customers on next load.</p>
+        <p className="text-sm text-slate-400">These are the menus, buttons and messages in the app. Change any text that does not sound natural. Customers see your change the next time they open the app.</p>
       </div>
 
       <div className="flex items-center justify-between gap-3 bg-slate-800/60 border border-slate-700 rounded-xl px-4 py-3">
         <div>
-          <p className="text-sm text-slate-300">Backfill every language at once, rather than opening each tab in turn — this can take several minutes for 20+ languages; keep this tab open while it runs.</p>
+          <p className="text-sm text-slate-300">Translate the missing texts in all languages at once. This can take several minutes. Keep this page open until it is finished.</p>
           {seedingAll && progressMessage && <p className="text-xs text-slate-500 mt-1">{progressMessage}</p>}
         </div>
         <Button size="sm" onClick={handleSeedAllMissing} disabled={seeding || seedingAll} className="bg-blue-700/30 hover:bg-blue-700/50 border border-blue-600/50 text-white gap-2 shrink-0">
@@ -618,15 +740,16 @@ export default function TranslationsManager({ authMode, user }) {
           <div>
             <p className="text-sm text-slate-300">
               {missingKeysForLang.length > 0
-                ? `${missingKeysForLang.length} string${missingKeysForLang.length === 1 ? '' : 's'} in ${LANGUAGE_NAME_BY_CODE[activeLang] || activeLang} ${missingKeysForLang.length === 1 ? 'has' : 'have'} no baseline or correction yet — showing raw English below until seeded.`
-                : `Every string has a baseline or correction for ${LANGUAGE_NAME_BY_CODE[activeLang] || activeLang}.`}
+                ? `${missingKeysForLang.length} text${missingKeysForLang.length === 1 ? ' is' : 's are'} not yet translated into ${activeLangName}. Customers see ${missingKeysForLang.length === 1 ? 'it' : 'them'} in English for now.`
+                : `Every text has a translation in ${activeLangName}.`}
+              {toCheckCount > 0 && ` ${toCheckCount} new translation${toCheckCount === 1 ? '' : 's'} still to check.`}
             </p>
             {seeding && progressMessage && <p className="text-xs text-slate-500 mt-1">{progressMessage}</p>}
           </div>
           {missingKeysForLang.length > 0 && (
             <Button size="sm" onClick={handleSeedMissing} disabled={seeding || seedingAll} className="bg-blue-700/30 hover:bg-blue-700/50 border border-blue-600/50 text-white gap-2 shrink-0">
               {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-              Auto-translate {missingKeysForLang.length} missing
+              Auto-translate {missingKeysForLang.length === 1 ? 'this text' : `these ${missingKeysForLang.length} texts`}
             </Button>
           )}
         </div>
@@ -644,7 +767,7 @@ export default function TranslationsManager({ authMode, user }) {
       {placeholderIssues.length > 0 && (
         <div className="bg-slate-800/60 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-300 space-y-2">
           <p>
-            {placeholderIssues.length} string{placeholderIssues.length === 1 ? '' : 's'} in {LANGUAGE_NAME_BY_CODE[activeLang] || activeLang} {placeholderIssues.length === 1 ? 'is' : 'are'} missing a "placeholder" — a bit like <code className="text-slate-200 bg-slate-900/60 px-1 rounded">{'{label}'}</code> that the app fills in with a real word or number when it runs. Nothing is broken and nothing needs redoing — just open the string below, and put the missing bit back in wherever it reads naturally.
+            {placeholderIssues.length === 1 ? '1 text' : `${placeholderIssues.length} texts`} in {activeLangName} {placeholderIssues.length === 1 ? 'has' : 'have'} a problem with a word in curly brackets, like <code className="text-slate-200 bg-slate-900/60 px-1 rounded">{'{label}'}</code>. The app replaces that word with a real word or number. It must stay exactly as it is in English. Find the text below and correct it.
           </p>
           <ul className="space-y-1.5">
             {placeholderIssues.map(({ key, english, missing, wrongTokens }) => (
@@ -656,70 +779,37 @@ export default function TranslationsManager({ authMode, user }) {
                   // box, but the translator translated the word inside it too. Say exactly
                   // what to change, not just what's "missing" — that alone reads as if
                   // nothing's there at all when something plainly is.
-                  ? <>the translator translated the word inside the brackets too — change <span className="text-amber-300">{wrongTokens.join(', ')}</span> to <span className="text-emerald-300">{missing.join(', ')}</span> (keep the curly brackets, just swap what's inside).</>
-                  : <>missing <span className="text-amber-300">{missing.join(', ')}</span> — add it back in wherever it reads naturally.</>}
+                  ? <>the word inside the brackets was translated by mistake. Change <span className="text-amber-300">{wrongTokens.join(', ')}</span> to <span className="text-emerald-300">{missing.join(', ')}</span> (keep the curly brackets).</>
+                  : <>missing <span className="text-amber-300">{missing.join(', ')}</span> — put it back where it sounds natural.</>}
               </li>
             ))}
           </ul>
         </div>
       )}
 
+      {newCount > 0 && (
+        <div className="bg-amber-900/10 border-2 border-amber-600/60 rounded-xl p-3 space-y-2">
+          <div className="px-1">
+            <h3 className="text-sm font-bold text-amber-300">New texts to check ({newCount})</h3>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Read each translation. Correct it if needed, then click Save. If it is already right, just click Save. It then moves to the main list below.
+            </p>
+            {missingKeysForLang.length > 0 && (
+              <p className="text-xs text-slate-300 mt-0.5">
+                A text marked “not translated yet” is still in English. Use the Auto-translate button above, or type the translation yourself.
+              </p>
+            )}
+            {newKeys.length < newCount && (
+              <p className="text-xs text-slate-400 mt-1">Your search shows {newKeys.length} of these {newCount}. Clear the search to see them all.</p>
+            )}
+          </div>
+          {newKeys.map(renderRow)}
+        </div>
+      )}
+
       <div className="space-y-2">
-        {keys.map(key => {
-          const dirty = isDirty(activeLang, key);
-          const ov = hasOverride(activeLang, key);
-          const placeholderIssue = placeholderIssues.find(i => i.key === key);
-          const preview = previewValue(activeLang, key);
-          return (
-            <div key={key} className="bg-slate-800 border border-slate-700 rounded-xl p-3">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="font-mono text-xs text-slate-400">{key}</span>
-                {ov && <Badge className="text-[10px] bg-purple-900 text-purple-300 border-purple-700">edited</Badge>}
-                {dirty && <Badge className="text-[10px] bg-amber-900 text-amber-300 border-amber-700">unsaved</Badge>}
-                {isMissing(activeLang, key) && <Badge className="text-[10px] bg-slate-700 text-slate-400 border-slate-600">English fallback</Badge>}
-                {placeholderIssue && (
-                  <Badge className="text-[10px] bg-slate-700 text-slate-300 border-slate-600" title="See the note above the list for exactly what to change.">
-                    {placeholderIssue.wrongTokens.length > 0
-                      ? `swap ${placeholderIssue.wrongTokens.join(', ')} → ${placeholderIssue.missing.join(', ')}`
-                      : `missing ${placeholderIssue.missing.join(', ')}`}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 mb-1.5">EN: {englishSource(key)}</p>
-              {pieceNote(key) && (
-                <p className="text-xs text-sky-300 mb-1.5">{pieceNote(key)}</p>
-              )}
-              <div className="flex items-start gap-2">
-                <AutoGrowTextarea
-                  value={draftValue(activeLang, key)}
-                  onChange={e => setDraft(activeLang, key, e.target.value)}
-                  rows={1}
-                  className="flex-1 bg-slate-700 border-slate-600 text-white text-sm rounded-md px-2.5 py-2 resize-y min-h-[38px] focus:outline-none focus:ring-1 focus:ring-purple-500"
-                />
-                {/* Per Enda (2026-09-03): after auto-translate already saves everything for a
-                    whole language in one go, there was no way to tell, box by box, whether
-                    Save still needed clicking — "to click or not to click, that's the
-                    question." Greyed out (and unclickable) whenever there's nothing new to
-                    save, i.e. the box matches what's actually stored; the moment a narrator
-                    types anything different, it lights back up. Same signal the amber
-                    "unsaved" tag already gives, just on the button itself where it's acted on. */}
-                <Button size="sm" onClick={() => save(key)} disabled={savingKey === key || !dirty} className="bg-emerald-600 hover:bg-emerald-700 gap-1 shrink-0">
-                  {savingKey === key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save
-                </Button>
-                {ov && (
-                  <Button size="sm" variant="outline" onClick={() => revert(key)} disabled={savingKey === key} className="border-slate-600 text-slate-300 hover:bg-slate-700 gap-1 shrink-0">
-                    <RotateCcw className="w-3.5 h-3.5" /> Revert
-                  </Button>
-                )}
-              </div>
-              {preview !== null && (
-                <p className="text-xs text-slate-500 mt-1.5">
-                  What a customer would actually see: <span className="text-emerald-400">“{preview}”</span>
-                </p>
-              )}
-            </div>
-          );
-        })}
+        {newCount > 0 && <h3 className="text-sm font-bold text-slate-300 px-1 pt-2">All other texts (A–Z in English)</h3>}
+        {mainKeys.map(renderRow)}
       </div>
     </div>
   );

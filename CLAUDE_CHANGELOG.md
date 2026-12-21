@@ -85,6 +85,28 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-21 — UI translations: "New texts to check" box, A–Z list, plain wording (Enda)
+
+- **Why:** auto-translated texts vanished into a 300-text list in no visible order, so a
+  narrator could not find the few that needed checking. The wording ("baseline", "seeded",
+  "string") meant nothing to non-native readers.
+- **New box** between the languages and the main list. Holds texts not yet translated and
+  machine translations nobody has saved yet. Editable there; Save moves a text to the main
+  list. Save also works on an unchanged machine translation ("this one is right").
+- New `needs_review` field on `Translation`: set true by `saveTranslationsBulk`, false by
+  `saveTranslation`, returned by `getTranslationOverrides` (only when true). Texts
+  auto-translated before today have no mark and stay in the main list.
+- **Main list A–Z** by the English text (emoji/quote marks ignored). Same for search results.
+- **Bug fixed:** saving one text threw away unsaved typing in all other boxes (`load()`
+  reset `drafts`).
+- `saveTranslationsBulk` now only fills gaps, so auto-translate cannot overwrite a text
+  somebody typed by hand while it was running. `saveTranslation` updates/deletes every copy
+  if a (key, lang) pair exists twice.
+- All wording on the page rewritten in plain English. "Revert" is now "Undo".
+- **Files:** `src/components/admin/TranslationsManager.jsx`, `base44/entities/Translation.jsonc`.
+- **Backend functions changed (need redeploy):** `saveTranslation`, `saveTranslationsBulk`,
+  `getTranslationOverrides`.
+
 ## 2026-12-20 — Languages: menus follow the phone; spoken language = the one bought (Enda)
 After Dutch and Polish testers were confused by two separate language boxes.
 - LanguageContext: the UI language is always the phone's (navigator.languages, first one
