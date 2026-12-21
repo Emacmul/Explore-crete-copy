@@ -24,7 +24,6 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // doesn't need them either (it displays only key/lang/value), and any genuine need for
 // "who edited this" can go through an auth-checked admin function later.
 //
-
 // The 1000-row cap this used to have was a real bug, not a safe default: Enda hit it head-on
 // (2026-09-03) once enough languages had been auto-translated to push the Translation table
 // past 2,000 rows (confirmed live in Base44's own data browser: "Translation (2,129)"). Because
