@@ -85,6 +85,28 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-21 — Cloning never waits for the final audio; publishing always does (Enda)
+
+- **Why:** Enda met "Final audio not applied yet" on WAR while trying to get translations
+  going. RULE: final (PCV) audio is needed ONLY to publish, per language. Never to clone.
+- Cloning itself had no audio check, but these stood in the way:
+  - An admin could only clone a tour into a second language once the first was PUBLISHED,
+    which needs final audio. Now it must only be FINISHED ("Translation finished"). The same
+    person cannot clone the same language twice. Narrators' own limits are unchanged.
+  - The clone list in Narr Studio was empty for an admin: English masters have no
+    `target_language` stored. Empty now counts as English for an admin.
+  - The Publish refusal never said that cloning does not need Publish. It now does, and
+    points to "Mark Admin Completed". Both refusal messages are in plain English.
+- **Publishing hole closed:** a clone starts with every `trigger_audio` off, so the audio check
+  found nothing missing on a clone nobody had recorded. New `collectCloneAudioGaps`
+  (shared/walkReadiness.ts): every stop that speaks in the English master needs its own final
+  audio in the clone. Used by `publishTourVersion`, `saveWalkForBackend` and the screen.
+- Fixed: the Claude model chosen in Narr Studio's clone dialog was dropped (always Sonnet).
+- **Files:** `BackendShell.jsx`, `AdminStartScreen.jsx`, `CloneTourDialog.jsx`,
+  `base44/shared/walkReadiness.ts`.
+- **Backend functions changed (need redeploy):** `cloneWalkForBackend`, `publishTourVersion`,
+  `saveWalkForBackend`.
+
 ## 2026-12-21 — UI translations: coloured blocks instead of {curly brackets} (Enda)
 
 - **Why:** "{n} of {total} {label}" and its explanation read like "some mathematical formula".

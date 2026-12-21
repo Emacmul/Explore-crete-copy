@@ -23,7 +23,7 @@ import { grantTourToAllNarrators } from '../../shared/narratorFreeTours.ts';
 // Audio-readiness gate, now shared with the new publishTourVersion function
 // (published-versions plan) — one strict definition of "could a customer actually
 // play this tour", so a publish and a live-save can never disagree.
-import { isUsableAudioUrl, collectAudioReadinessIssues } from '../../shared/walkReadiness.ts';
+import { isUsableAudioUrl, collectAudioReadinessIssues, collectCloneAudioGaps } from '../../shared/walkReadiness.ts';
 // Waypoint-image propagation (2026-10-12, Enda): master-tour images pushed into every
 // clone — see shared/waypointImageSync.ts for the full reasoning (images are
 // language-neutral Admin content; clones of any state receive them automatically).
@@ -246,6 +246,18 @@ export default async function(req) {
               return Response.json({
                 error: `Cannot publish — ${issues.missingSystemAudio.length} system voice message(s) (off-route/GPS/speed alerts) still need their PCV audio file imported. Open Narration & Simulate to import the finished .wav for each in the narrator's own voice first.`,
               }, { status: 400 });
+            }
+            // A translation must have final audio wherever its English master speaks — see
+            // collectCloneAudioGaps for why the check above cannot see that by itself.
+            if (merged.clone_of) {
+              const master = await base44.asServiceRole.entities.Walk.get(String(merged.clone_of))
+                .catch((e: any) => (e.status === 404 ? null : Promise.reject(e)));
+              const gaps = collectCloneAudioGaps(master, merged);
+              if (gaps.length > 0) {
+                return Response.json({
+                  error: `Cannot publish — ${gaps.length} waypoint(s) of this translation do not have their final audio yet.`,
+                }, { status: 400 });
+              }
             }
           } else {
             // Already published and staying published: reject edits that would take

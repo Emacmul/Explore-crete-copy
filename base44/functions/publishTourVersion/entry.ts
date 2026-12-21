@@ -4,7 +4,7 @@ import { resolveActor } from '../../shared/backendActor.ts';
 import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // The strict audio-readiness gate, shared with saveWalkForBackend — one definition, so
 // a publish and a live save can never disagree about "could a customer play this".
-import { collectAudioReadinessIssues } from '../../shared/walkReadiness.ts';
+import { collectAudioReadinessIssues, collectCloneAudioGaps } from '../../shared/walkReadiness.ts';
 import {
   buildVersionContent, isLanguageSupported, normalizeActiveVersion, nextVersionNumber,
 } from '../../shared/publishedTours.ts';
@@ -57,6 +57,7 @@ export default async function (req: Request): Promise<Response> {
 
     let familyId: string;
     let language: string;
+    let cloneGaps: any[] = [];
     if (source.clone_of) {
       // Translation version: the clone must be submitted (finished) and assigned.
       const original = await svc.entities.Walk.get(String(source.clone_of)).catch(() => null);
@@ -64,6 +65,7 @@ export default async function (req: Request): Promise<Response> {
         return Response.json({ error: 'The original tour of this clone no longer exists.' }, { status: 400 });
       }
       familyId = original.id;
+      cloneGaps = collectCloneAudioGaps(original, source);
       language = String(source.target_language || '').trim();
       if (!language) {
         return Response.json({ error: 'This clone has no target language set.' }, { status: 400 });
@@ -93,6 +95,11 @@ export default async function (req: Request): Promise<Response> {
     if (issues.notReady.length > 0) {
       return Response.json({
         error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration or no usable final audio clip. Use "Update Audio" to replace them with the final PCV narration first.`,
+      }, { status: 400 });
+    }
+    if (cloneGaps.length > 0) {
+      return Response.json({
+        error: `Cannot publish — ${cloneGaps.length} waypoint(s) of this translation do not have their final audio yet.`,
       }, { status: 400 });
     }
     if (issues.missingSystemAudio.length > 0) {

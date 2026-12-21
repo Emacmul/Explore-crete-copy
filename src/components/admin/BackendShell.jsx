@@ -472,22 +472,23 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     }
     // Per Enda: a real narrator may only ever clone a given master tour ONCE, no matter
     // the language, and no matter whether an earlier clone of it is finished or still in
-    // progress. An admin wearing the Narr hat may clone it again once every clone they
-    // made of it is published (Enda, 2026-12-12) — that's how one tour gets translated
-    // into a second and third language. Checked here too (client-side, so the toast is
+    // progress. An admin wearing the Narr hat may clone it again, into another language,
+    // once every clone they made of it is finished — it need not be published, because
+    // that waits for the final audio (Enda, 2026-12-21). Checked here too (client-side, so the toast is
     // instant) as well as being the real, unbypassable gate inside cloneWalkForBackend.
     const myEmail = (user.email || '').toLowerCase();
     const myClonesOfThis = myEmail
       ? walks.filter(w => w.clone_of === original.id && (w.assigned_narrator_email || '').toLowerCase() === myEmail)
       : [];
-    const allMyClonesPublished = myClonesOfThis.length > 0 && myClonesOfThis.every(w => w.finished && w.approved);
-    const alreadyClonedByMe = myClonesOfThis.length > 0 && !(unrestricted && allMyClonesPublished);
+    const mayCloneAgain = unrestricted;
+    const allMyClonesFinished = myClonesOfThis.every(w => w.finished);
+    const alreadyClonedByMe = myClonesOfThis.length > 0 && !(mayCloneAgain && allMyClonesFinished);
     if (alreadyClonedByMe) {
       toast({
         variant: 'destructive',
-        title: 'Already cloned',
-        description: unrestricted
-          ? `You still have an unpublished translation of “${original.name}”. Publish that one first, then you can clone the tour again for another language.`
+        title: mayCloneAgain ? 'Finish the other translation first' : 'Already cloned',
+        description: mayCloneAgain
+          ? `You are still working on the ${myClonesOfThis.find(w => !w.finished)?.target_language || 'other'} translation of “${original.name}”. Tick “Translation finished” on that one, then you can start the next language.`
           : `You've already cloned “${original.name}” once — it can only be translated by you into a single language.`,
       });
       return null;
@@ -679,7 +680,26 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // satisfy it, no matter where the request comes from.
   const getAudioNotReadyWaypoints = (walkId) => {
     const walk = walks.find(w => w.id === walkId);
-    return (walk?.waypoints || []).filter(wp => wp.trigger_audio && !wp.final_audio_applied);
+    const own = walk?.waypoints || [];
+    // A translation starts with all its audio triggers off, so also count the stops that
+    // speak in the English master but have no final audio here (same rule as
+    // collectCloneAudioGaps in base44/shared/walkReadiness.ts).
+    const master = walk?.clone_of ? (walks.find(w => w.id === walk.clone_of)?.waypoints || []) : [];
+    const sharesUids = own.some(wp => wp.waypoint_uid && master.some(m => m.waypoint_uid === wp.waypoint_uid));
+    const speaksInMaster = (wp, i) => !!(sharesUids && wp.waypoint_uid
+      ? master.find(m => m.waypoint_uid === wp.waypoint_uid)
+      : master[i])?.trigger_audio;
+    return own.filter((wp, i) => !(wp.trigger_audio && wp.final_audio_applied) && (wp.trigger_audio || speaksInMaster(wp, i)));
+  };
+
+  // Publishing is the only thing that needs the final audio. "Publish" looks like the button
+  // that hands a tour to the narrators, so the refusal says what does (Enda, 2026-12-21).
+  const cloningHint = (walkId) => {
+    const walk = walks.find(w => w.id === walkId);
+    if (walk?.clone_of) return 'You can still finish this translation and start the next one.';
+    return walk?.admin_completed
+      ? 'Translating does not have to wait: this tour can already be cloned.'
+      : 'Translating does not have to wait: click “Mark Admin Completed” and narrators can clone this tour.';
   };
 
   // Same idea as getAudioNotReadyWaypoints just above, but for the tour-level spoken
@@ -701,8 +721,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     if (notReady.length > 0) {
       toast({
         variant: 'destructive',
-        title: 'Final audio not applied yet',
-        description: `${notReady.length} waypoint${notReady.length === 1 ? '' : 's'} still ${notReady.length === 1 ? 'has' : 'have'} the AI draft narration. Use "Update Audio" to replace ${notReady.length === 1 ? 'it' : 'them'} with the final PCV narration before publishing.`,
+        title: 'Not published: the final audio is missing',
+        description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
       });
       return;
     }
@@ -710,8 +730,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     if (missingSystemAudio.length > 0) {
       toast({
         variant: 'destructive',
-        title: 'System voice messages not ready',
-        description: `${missingSystemAudio.length} spoken alert${missingSystemAudio.length === 1 ? '' : 's'} (off-route/GPS/speed) still need${missingSystemAudio.length === 1 ? 's' : ''} PCV audio. Import ${missingSystemAudio.length === 1 ? 'it' : 'them'} on the tour\'s General tab (Spoken System Messages) before publishing.`,
+        title: 'Not published: spoken messages are missing',
+        description: `${missingSystemAudio.length} spoken message${missingSystemAudio.length === 1 ? ' does' : 's do'} not have the final audio yet. Add ${missingSystemAudio.length === 1 ? 'it' : 'them'} on the General tab, under “Spoken System Messages”. ${cloningHint(walkId)}`,
       });
       return;
     }
@@ -737,8 +757,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       if (notReady.length > 0) {
         toast({
           variant: 'destructive',
-          title: 'Final audio not applied yet',
-          description: `${notReady.length} waypoint${notReady.length === 1 ? '' : 's'} still ${notReady.length === 1 ? 'has' : 'have'} the AI draft narration. Use "Update Audio" to replace ${notReady.length === 1 ? 'it' : 'them'} with the final PCV narration before publishing.`,
+          title: 'Not published: the final audio is missing',
+          description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
         });
         return false;
       }
@@ -746,8 +766,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       if (missingSystemAudio.length > 0) {
         toast({
           variant: 'destructive',
-          title: 'System voice messages not ready',
-          description: `${missingSystemAudio.length} spoken alert${missingSystemAudio.length === 1 ? '' : 's'} (off-route/GPS/speed) still need${missingSystemAudio.length === 1 ? 's' : ''} PCV audio. Import ${missingSystemAudio.length === 1 ? 'it' : 'them'} on the tour\'s General tab (Spoken System Messages) before publishing.`,
+          title: 'Not published: spoken messages are missing',
+          description: `${missingSystemAudio.length} spoken message${missingSystemAudio.length === 1 ? ' does' : 's do'} not have the final audio yet. Add ${missingSystemAudio.length === 1 ? 'it' : 'them'} on the General tab, under “Spoken System Messages”. ${cloningHint(walkId)}`,
         });
         return false;
       }
@@ -913,17 +933,16 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // master doesn't affect this list for anyone else. See the matching, unbypassable check
   // in cloneWalkForBackend.
   //
-  // An ADMIN wearing the Narr hat is the one exception (Enda, 2026-12-12): once every
-  // clone they made of a master is published, that master comes back into their list so
-  // they can translate it into the next language (API → Dutch, published, then API →
-  // German). The dialog already hides languages that are published, so the same language
-  // can never be cloned twice. While a clone of theirs is still unfinished or sitting with
-  // an admin for review, the master stays out of the list until that one is published.
+  // An ADMIN wearing the Narr hat is the one exception (Enda, 2026-12-12, eased
+  // 2026-12-21): once every clone they made of a master is FINISHED, that master comes back
+  // into their list so they can translate it into the next language (API → Dutch, finished,
+  // then API → German). It need not be published — that waits for the final audio. The
+  // dialog hides the languages they already have, so the same one can't be cloned twice.
   // A real narrator is unaffected — one clone per master, ever.
   const myClonedMasterIds = new Set(
     walks
       .filter(w => w.clone_of && (w.assigned_narrator_email || '').toLowerCase() === (user.email || '').toLowerCase())
-      .filter(w => !(unrestricted && w.finished && w.approved))
+      .filter(w => !(unrestricted && w.finished))
       .map(w => w.clone_of)
   );
   // Narrators may only clone an ORIGINAL ENGLISH master marked Admin Completed
@@ -937,18 +956,23 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // narration language (an original tour is English by the app's model; anything carrying a
   // different language is passed through as that language). A missing or unrecognised
   // language is NOT treated as English here — such a record is simply not offered.
+  // An admin gets the stored records as they are, and an English master has no language
+  // stored at all, so for an admin an empty language IS English (the same rule
+  // pickNarratorMasterSummary and cloneWalkForBackend use). Without this an admin's list in
+  // Narr Studio stayed empty (2026-12-21).
   const cloneableTours = walks.filter(w =>
     !w.clone_of
     && w.admin_completed
-    && String(w.target_language || '').trim().toLowerCase() === 'english'
+    && String(w.target_language || (unrestricted ? 'English' : '')).trim().toLowerCase() === 'english'
     && !myClonedMasterIds.has(w.id)
   );
-  // For each master, the set of languages that already have a finished, published clone
-  // — passed to the clone dialog so it can't even be selected there, not just blocked
+  // For each master, the set of languages that are taken: a finished, published clone, or
+  // any clone of this person's own — passed to the clone dialog so it can't even be selected there, not just blocked
   // after the fact.
   const publishedLanguagesByMaster = {};
   for (const w of walks) {
-    if (w.clone_of && w.finished && w.approved && w.target_language) {
+    const mine = (w.assigned_narrator_email || '').toLowerCase() === (user.email || '').toLowerCase();
+    if (w.clone_of && w.target_language && ((w.finished && w.approved) || mine)) {
       (publishedLanguagesByMaster[w.clone_of] ||= new Set()).add(w.target_language.toLowerCase());
     }
   }
@@ -1164,11 +1188,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             <CloneTourDialog
               open={cloneOpen}
               tour={editingWalk}
-              excludedLanguages={new Set(
-                walks
-                  .filter((w) => w.clone_of === editingWalk.id && w.finished && w.approved && w.target_language)
-                  .map((w) => String(w.target_language).toLowerCase()),
-              )}
+              excludedLanguages={publishedLanguagesByMaster[editingWalk.id] || new Set()}
               progress={cloneProgress}
               onClose={() => setCloneOpen(false)}
               onConfirm={async (language, model) => {

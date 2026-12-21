@@ -24,9 +24,14 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // Admins (native or promoted) using their real Admin panel are exempt from
 // both of the above — that panel has no cloning action in the first place.
 // An admin wearing the Narr hat (logged into Narr Studio itself) is exempt from
-// the one-active-clone limit, and may clone the same master again ONCE EVERY
-// CLONE THEY MADE OF IT IS PUBLISHED (Enda, 2026-12-12) — so one tour can be
-// translated into a second and third language one at a time.
+// the one-active-clone limit, and may clone the same master again, into another
+// language, once every clone they made of it is FINISHED ("Translation finished"
+// ticked) — so one tour can be translated into a second and third language one at
+// a time. It used to have to be PUBLISHED (2026-12-12), but publishing needs the
+// final audio, so a tour without it could never get a second language
+// (Enda, 2026-12-21).
+//
+// Final audio is never needed to clone. It is only needed to publish.
 export default async function(req) {
   try {
     const base44 = wrapClientWithRetry(createClientFromRequest(req));
@@ -89,10 +94,10 @@ export default async function(req) {
     // Once cloned, this master drops out of that same person's own "Clone a tour to
     // translate" list for good (see cloneableTours in BackendShell.jsx).
     //
-    // An admin wearing the Narr hat is the exception (Enda, 2026-12-12): once every clone
-    // they made of this master is PUBLISHED, they may clone it again for a different
-    // language — API → Dutch (published), then API → German. While any of their clones of
-    // it is still unfinished or awaiting review, they must publish that one first.
+    // An admin wearing the Narr hat is the exception (Enda, 2026-12-12, eased 2026-12-21):
+    // once every clone they made of this master is FINISHED, they may clone it again for a
+    // DIFFERENT language — API → Dutch (finished), then API → German. It need not be
+    // published: that waits for the final audio, and translating must not.
     //
     // This only ever looks at a Narr Studio session email (body.email, sent by narrAuth in
     // BackendShell.jsx) — a genuine native Admin working through the real Admin panel
@@ -104,11 +109,15 @@ export default async function(req) {
         (w: any) => (w.assigned_narrator_email || '').toLowerCase() === narrSessionEmail
       );
       if (myClonesOfThis.length > 0) {
-        const allPublished = myClonesOfThis.every((w: any) => w.finished && w.approved);
-        if (!(actor.kind === 'admin' && allPublished)) {
+        if (actor.kind === 'admin' && myClonesOfThis.some(
+          (w: any) => String(w.target_language || '').trim().toLowerCase() === lang.toLowerCase())) {
+          return Response.json({ error: `You already have a ${lang} translation of this tour.` }, { status: 409 });
+        }
+        const allFinished = myClonesOfThis.every((w: any) => w.finished);
+        if (!(actor.kind === 'admin' && allFinished)) {
           return Response.json({
             error: actor.kind === 'admin'
-              ? 'You still have an unpublished translation of this tour. Publish that one first, then you can clone it again for another language.'
+              ? 'You are still working on another translation of this tour. Tick "Translation finished" on that one first, then you can clone the tour for the next language.'
               : 'You have already cloned this tour once — it can only be translated by you into a single language.',
           }, { status: 409 });
         }

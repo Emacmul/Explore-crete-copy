@@ -236,8 +236,8 @@ export default function AdminStartScreen({
           excludedLanguages={cloneTarget ? (publishedLanguagesByMaster[cloneTarget.id] || new Set()) : new Set()}
           progress={cloneProgress}
           onClose={() => setCloneTarget(null)}
-          onConfirm={async (lang) => {
-            const saved = await onCloneTour(cloneTarget, lang);
+          onConfirm={async (lang, model) => {
+            const saved = await onCloneTour(cloneTarget, lang, model);
             setCloneTarget(null);
             if (saved) onContinueTour(saved);
           }}

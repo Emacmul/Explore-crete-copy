@@ -33,3 +33,24 @@ export function collectAudioReadinessIssues(record: any) {
     : [];
   return { notReady, missingSystemAudio };
 }
+
+// A translation starts with every audio trigger switched OFF (cloneWalkForBackend), and a
+// trigger only comes on when audio is attached. So a clone nobody has recorded yet has
+// nothing for the check above to find, and would pass it. Tours may be cloned long before any
+// final audio exists (Enda, 2026-12-21), so this compares the clone with its English master:
+// every stop that speaks in English must have its own final audio in the translation too.
+// Stops are matched by waypoint_uid, or by position for older records that share none. A stop
+// the clone does not have at all (added to the master later) is not counted.
+export function collectCloneAudioGaps(master: any, clone: any): any[] {
+  const list = (w: any) => (w && Array.isArray(w.waypoints) ? w.waypoints : []);
+  const byUid = new Map(list(clone).filter((wp: any) => wp?.waypoint_uid).map((wp: any) => [wp.waypoint_uid, wp]));
+  const sharesUids = list(master).some((m: any) => m?.waypoint_uid && byUid.has(m.waypoint_uid));
+  const gaps: any[] = [];
+  list(master).forEach((m: any, i: number) => {
+    if (!m || !m.trigger_audio) return;
+    const own: any = sharesUids && m.waypoint_uid ? byUid.get(m.waypoint_uid) : list(clone)[i];
+    if (!own) return;
+    if (!own.trigger_audio || !own.final_audio_applied || !isUsableAudioUrl(own.audio_clip_url)) gaps.push(own);
+  });
+  return gaps;
+}

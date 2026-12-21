@@ -29,8 +29,8 @@ export default function CloneTourDialog({ open, tour, onClose, onConfirm, exclud
     }
   }, [open]);
 
-  // A language already finished and published for this tour is never offered — cloning
-  // it again would just duplicate work that's already live.
+  // A language that is already published, or that this person has already cloned, is never
+  // offered — cloning it again would just duplicate the work.
   const availableLanguages = LANGUAGES.filter(l => !excludedLanguages.has(l.toLowerCase()));
 
   const handleConfirm = async () => {
@@ -64,7 +64,7 @@ export default function CloneTourDialog({ open, tour, onClose, onConfirm, exclud
             </Select>
             {excludedLanguages.size > 0 && (
               <p className="text-xs text-slate-500 mt-1.5">
-                Not shown: languages that already have a finished, published version of this tour.
+                Not shown: languages that already have a translation of this tour.
               </p>
             )}
             <p className="text-xs text-slate-500 mt-1.5">
