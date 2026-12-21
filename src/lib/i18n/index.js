@@ -408,9 +408,14 @@ export const translations = {
     'install.addToHomeScreen': "Add Explore Crete to your home screen",
     'install.oneTapAccess': "Get one-tap access next time — no need to type the address again.",
     'install.addButton': "Add to Home Screen",
-    'install.iosTapShare': "Tap",
-    'install.iosThenChoose': "at the bottom of Safari, then choose",
-    'install.iosAddToHomeScreen': "\"Add to Home Screen.\"",
+    // iPhone steps (InstallPrompt.jsx). The words in “…” are Apple's own menu names — a
+    // translation must use exactly what an iPhone in that language shows.
+    'install.iosStep1': "Tap the three dots at the bottom of Safari.",
+    'install.iosStep2': "Tap “Share”.",
+    'install.iosStep3': "Tap “View More”.",
+    'install.iosStep4': "Tap “Add to Home Screen”.",
+    'install.iosStep5': "Leave “Open as Web App” on. Tap “Add”.",
+    'install.iosOlder': "Older iPhone? Tap the share sign at the bottom of Safari. Then scroll down to “Add to Home Screen”.",
 
     // One-time setup card shown as the app opens (see PermissionSetup.jsx) — location and
     // camera are asked for together, up front, instead of the first time a tour needs them.

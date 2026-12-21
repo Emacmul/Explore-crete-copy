@@ -85,6 +85,18 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-21 — iPhone install message: the five real steps (Enda)
+
+- The old text ("Tap share at the bottom of Safari") is wrong on newer iPhones: share now
+  sits behind the three dots. Steps taken from real iPhone screenshots: three dots, Share,
+  View More, Add to Home Screen, Add. Plus one line for older iPhones.
+- `InstallPrompt.jsx`: numbered steps with the phone's own signs. On iPhone the card is at the
+  TOP, because Safari's menu covers the bottom. Bigger close button. Android is unchanged.
+- New texts `install.iosStep1`–`5` and `install.iosOlder`; the three old `install.ios…` texts
+  are gone. The words in “…” are Apple's menu names: translations must match what an iPhone
+  in that language shows, not a literal translation.
+- **Files:** `src/components/InstallPrompt.jsx`, `src/lib/i18n/index.js`. No functions changed.
+
 ## 2026-12-21 — One logo everywhere: the yellow mountain; phone icon without a double edge (Enda)
 
 - The home screen icon and browser tab used an old teal picture stored at Base44
