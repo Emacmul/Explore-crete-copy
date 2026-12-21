@@ -43,7 +43,6 @@ export default async function(req) {
       return Response.json({ error: 'key and lang are required' }, { status: 400 });
     }
 
-
     // --- authorize: narrators and admins (admin-only 2026-12-13, narrators back 2026-12-17) ---
     const editor = await resolveInterfaceEditor(base44, body);
     if (!editor) {
