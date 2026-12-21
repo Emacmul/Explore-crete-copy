@@ -3,11 +3,13 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
+import GapTextEditor, { GapText } from '@/components/admin/GapTextEditor';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Save, RotateCcw, Languages, Wand2, AlertTriangle } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { useLanguage } from '@/lib/i18n/LanguageContext';
 import { translations, UI_LANGUAGES, LANGUAGE_NAME_BY_CODE, getGoogleTranslateCode } from '@/lib/i18n';
+import { gapsIn, gapProblems, repairGaps } from '@/lib/textGaps';
 import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
 import { humanizeFnError, isRecognizedFnErrorMessage, getFnErrorMessage } from '@/lib/utils';
 
@@ -97,47 +99,15 @@ export default function TranslationsManager({ authMode, user }) {
     return currentValue(lang, key);
   };
 
-  // Live check, not a leftover note from whenever Auto-translate last ran: a
-  // "{placeholder}" is a bit like {label} or {total} that the app swaps for a real word
-  // or number when it runs — a translation needs to keep that exact bit untouched. Per
-  // Enda's report (2026-09-02): a warning about this used to only show right after an
-  // Auto-translate run, and stuck around even once every string for that language was
-  // already done — confusing, since it looked like a live problem when it was really
-  // just a note from an earlier run. This instead re-checks the text for every key, every
-  // time — so it only ever shows something that's actually still true right now, and
-  // clears itself the moment it's fixed (by anyone, hand-edit or rerun).
-  //
-  // Checks draftValue (what's actually sitting in the textbox right now), not just the
-  // saved override — Enda hit this exact gap (2026-09-02): he typed/pasted the correct
-  // fix straight into the box, could see it was right there, and the note above still
-  // said "missing {label}" because it was only looking at the last SAVED text, not what
-  // he'd just typed. The "unsaved" amber badge already tells him a save is pending, so
-  // there's no need for this note to also re-report the same not-yet-saved state as if
-  // it were a fresh, still-unfixed problem.
-  const PLACEHOLDER_RE = /\{[a-zA-Z0-9_]+\}/g;
+  // Texts whose filled-in blocks (see GapTextEditor) are missing or damaged — e.g. a machine
+  // translator turned {label} into {rótulo}. Checked live against what is in the box right
+  // now, not the last saved text, so the note goes away the moment it is fixed (Enda,
+  // 2026-09-02).
   const placeholderIssues = useMemo(() => {
     if (activeLang === 'en') return [];
-    const issues = [];
-    for (const key of Object.keys(translations.en)) {
-      const english = translations.en[key] || '';
-      const tokens = [...new Set(english.match(PLACEHOLDER_RE) || [])];
-      if (tokens.length === 0) continue;
-      const current = draftValue(activeLang, key);
-      const missing = tokens.filter((t) => !current.includes(t));
-      if (missing.length === 0) continue;
-      // A real case Enda hit (2026-09-02): the box can already show something in curly
-      // brackets — just the WRONG one, because the translator translated the word inside
-      // the braces too (English "{label}" came back as Portuguese "{rótulo}"). Reporting
-      // that as "missing {label}" alone was genuinely misleading — there's plainly a
-      // bracketed bit sitting right there. Flag any bracket-shaped bit in the current text
-      // that isn't one of the real tokens, so the note can say exactly what to swap it
-      // for, not just what's supposedly absent. (Backend fix, same date: the Google
-      // fallback now protects these tokens so this shouldn't happen on any NEW
-      // translation — this only still matters for content already saved before that fix.)
-      const wrongTokens = [...new Set(current.match(PLACEHOLDER_RE) || [])].filter((t) => !tokens.includes(t));
-      issues.push({ key, english, current, missing, wrongTokens });
-    }
-    return issues;
+    return Object.keys(translations.en)
+      .map((key) => ({ key, ...gapProblems(translations.en[key], draftValue(activeLang, key)) }))
+      .filter((p) => p.missing.length > 0 || p.wrong.length > 0);
   }, [activeLang, overrides, drafts]);
   const setDraft = (lang, key, v) => {
     setDrafts(prev => ({ ...prev, [lang]: { ...(prev[lang] || {}), [key]: v } }));
@@ -154,38 +124,29 @@ export default function TranslationsManager({ authMode, user }) {
   const isDirty = (lang, key) => draftValue(lang, key) !== currentValue(lang, key);
   const hasOverride = (lang, key) => !!overrides[lang]?.[key];
 
-  // Realistic example numbers/words for every {placeholder} name actually used anywhere in
-  // this app (checked against every t('key', {...}) call in src/) — kept here just so the
-  // preview below reads as a normal sentence instead of a literal "3" with no context.
-  // Any token name NOT in this list (there shouldn't be any, but just in case a new one gets
-  // added to the app later) is left exactly as typed in the preview, same as a real customer
-  // would see if the app didn't recognize it — nothing hidden or faked either way.
-  const EXAMPLE_PLACEHOLDER_VALUES = {
-    n: '3', total: '12', done: '5', count: '3',
-    label: 'Walks', name: 'Sunset Ridge Trail', walkName: 'Sunset Ridge Trail',
-    page: 'that page', language: 'French',
+  // What the coloured blocks show: a realistic example of what the app puts there, so a text
+  // reads as a normal sentence. A name missing from this list (a new one added to the app
+  // later) shows as "…" — still a working block, just without an example.
+  const EXAMPLES = {
+    n: '3', total: '12', done: '5', count: '3', seconds: '30', minutes: '20',
+    name: 'Sunset Ridge Trail', walkName: 'Sunset Ridge Trail', names: 'Sunset Ridge Trail',
+    page: 'my-page', language: 'French', email: 'anna@example.com',
   };
-  const PLACEHOLDER_TOKEN_RE = /\{([a-zA-Z0-9_]+)\}/g;
-
-  // Per Enda (2026-09-02): after tonight's back-and-forth over "{n} de {total} {label}"
-  // reading as broken gibberish in the edit box, and having to leave this tool entirely and
-  // go check the live customer app in person to be convinced it turns into a normal
-  // sentence — this shows that same result right here, live, as the box is typed into. Uses
-  // the EXACT SAME fill-in-the-blank logic the real app uses (see t() in
-  // LanguageContext.jsx: swap every {word} for its real value, or leave it untouched if
-  // there's no matching value) — so a wrong or mistranslated bracket (like the {rótulo} bug
-  // from earlier tonight) shows up in this preview exactly as broken as it would for a real
-  // customer, not hidden by a preview that's more forgiving than the real thing.
-  const previewValue = (lang, key) => {
-    const english = translations.en[key] || '';
-    if (!english.match(PLACEHOLDER_TOKEN_RE)) return null; // nothing to fill in for this string
-    const current = draftValue(lang, key);
-    // {label} shows this language's own Walking/Hiking word (2026-12-17), not always the
-    // English "Walks" — otherwise the Dutch preview read "Alle Walks".
-    const examples = { ...EXAMPLE_PLACEHOLDER_VALUES, label: currentValue(lang, 'tour.WHT.plural') };
-    return current.replace(PLACEHOLDER_TOKEN_RE, (whole, token) =>
-      examples[token] !== undefined ? examples[token] : whole
-    );
+  // Texts where a "3" would read oddly ("3 saved walk", "Up to 3 km").
+  const EXAMPLE_N = {
+    'offline.savedWalkOne': '1', 'list.upToKm': '10', 'detail.max': '800', 'download.savingPct': '45',
+  };
+  // {label} shows this language's own Walking/Hiking word, not the English "Walks".
+  const examplesFor = (lang, key) => Object.fromEntries(gapsIn(translations.en[key]).map((gap) => {
+    const name = gap.slice(1, -1);
+    if (name === 'label') return [gap, currentValue(lang, 'tour.WHT.plural')];
+    if (name === 'n' && EXAMPLE_N[key]) return [gap, EXAMPLE_N[key]];
+    return [gap, EXAMPLES[name] ?? '…'];
+  }));
+  // A text the way a customer would see it.
+  const asSeen = (lang, key, text) => {
+    const examples = examplesFor(lang, key);
+    return Object.keys(examples).reduce((t, gap) => t.split(gap).join(examples[gap]), String(text));
   };
 
   // --- Search by what you SEE on the screen (Enda, 2026-12-17) ---------------------------
@@ -200,7 +161,6 @@ export default function TranslationsManager({ authMode, user }) {
   // {label} is only ever filled with a tour type's plural (checked against every use in
   // src/); every other {gap} (a number, a name …) matches anything when searching.
   const LABEL_KEYS = Object.keys(translations.en).filter((k) => /^tour\.[A-Z]+\.plural$/.test(k));
-  const LABEL_USERS = Object.keys(translations.en).filter((k) => (translations.en[k] || '').includes('{label}'));
 
   const escapeForRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -261,17 +221,12 @@ export default function TranslationsManager({ authMode, user }) {
   const newCount = toCheckCount + missingKeysForLang.length;
   const activeLangName = LANGUAGE_NAME_BY_CODE[activeLang] || activeLang;
 
-  // A plain-language note for the pieces of a built-up text (shown under the key).
+  // The tour type words ("Walks") are also used inside other texts ("3 of 12 Walks").
   const pieceNote = (key) => {
-    if (LABEL_USERS.includes(key)) {
-      const words = LABEL_KEYS.map((k) => `“${currentValue(activeLang, k)}”`).join(', ');
-      return `{label} is a gap. The app fills it with the tour type word the customer chose: ${words}. To change that word (e.g. “Walks” → “Tours”), change the tour type box that is shown with this one.`;
-    }
-    if (LABEL_KEYS.includes(key)) {
-      const title = String(currentValue(activeLang, 'list.all'));
-      return `This word fills the {label} gap in the tour list title: “${title}” → “${title.replace('{label}', currentValue(activeLang, key))}”, and in the line under it. Change it here to change the title.`;
-    }
-    return '';
+    if (!LABEL_KEYS.includes(key)) return '';
+    const seen = asSeen(activeLang, 'list.countOf', currentValue(activeLang, 'list.countOf'))
+      .replace(currentValue(activeLang, 'tour.WHT.plural'), draftValue(activeLang, key));
+    return `The app also uses this word in other places, for example “${seen}”. If you change it here, it changes there too.`;
   };
 
   const call = async (payload) => base44.functions.invoke('saveTranslation', {
@@ -306,7 +261,7 @@ export default function TranslationsManager({ authMode, user }) {
       if (data.ok) {
         applyLocally(lang, key, value);
         clearDraft(lang, key, value);
-        toast({ title: 'Saved', description: `${LANGUAGE_NAME_BY_CODE[lang] || lang}: “${value}”` });
+        toast({ title: 'Saved', description: `${LANGUAGE_NAME_BY_CODE[lang] || lang}: “${asSeen(lang, key, value)}”` });
         await refreshQuietly();
       } else {
         toast({ variant: 'destructive', title: 'Not saved', description: humanizeFnError(data.error) });
@@ -649,7 +604,7 @@ export default function TranslationsManager({ authMode, user }) {
     const dirty = isDirty(activeLang, key);
     const ov = hasOverride(activeLang, key);
     const placeholderIssue = placeholderIssues.find(i => i.key === key);
-    const preview = previewValue(activeLang, key);
+    const hasGaps = gapsIn(translations.en[key]).length > 0;
     return (
       <div key={key} className="bg-slate-800 border border-slate-700 rounded-xl p-3">
         <div className="flex items-center gap-2 mb-2">
@@ -658,25 +613,30 @@ export default function TranslationsManager({ authMode, user }) {
           {ov && !isToCheck(activeLang, key) && <Badge className="text-[10px] bg-purple-900 text-purple-300 border-purple-700">edited</Badge>}
           {dirty && <Badge className="text-[10px] bg-amber-900 text-amber-300 border-amber-700">unsaved</Badge>}
           {isMissing(activeLang, key) && <Badge className="text-[10px] bg-slate-700 text-slate-400 border-slate-600">not translated yet</Badge>}
-          {placeholderIssue && (
-            <Badge className="text-[10px] bg-slate-700 text-slate-300 border-slate-600" title="See the note above the list for exactly what to change.">
-              {placeholderIssue.wrongTokens.length > 0
-                ? `swap ${placeholderIssue.wrongTokens.join(', ')} → ${placeholderIssue.missing.join(', ')}`
-                : `missing ${placeholderIssue.missing.join(', ')}`}
-            </Badge>
-          )}
+          {placeholderIssue && <Badge className="text-[10px] bg-red-900 text-red-200 border-red-700">block missing</Badge>}
         </div>
-        <p className="text-xs text-slate-500 mb-1.5">EN: {englishSource(key)}</p>
+        <p className="text-xs text-slate-500 mb-1.5">EN: {hasGaps ? <GapText value={englishSource(key)} examples={examplesFor('en', key)} /> : englishSource(key)}</p>
         {pieceNote(key) && (
           <p className="text-xs text-sky-300 mb-1.5">{pieceNote(key)}</p>
         )}
         <div className="flex items-start gap-2">
-          <AutoGrowTextarea
-            value={draftValue(activeLang, key)}
-            onChange={e => setDraft(activeLang, key, e.target.value)}
-            rows={1}
-            className="flex-1 bg-slate-700 border-slate-600 text-white text-sm rounded-md px-2.5 py-2 resize-y min-h-[38px] focus:outline-none focus:ring-1 focus:ring-purple-500"
-          />
+          {hasGaps ? (
+            <GapTextEditor
+              key={activeLang}
+              value={draftValue(activeLang, key)}
+              onChange={(v) => setDraft(activeLang, key, v)}
+              examples={examplesFor(activeLang, key)}
+              rtl={!!UI_LANGUAGES.find((l) => l.code === activeLang)?.rtl}
+              label={englishSource(key).replace(/[{}]/g, '')}
+            />
+          ) : (
+            <AutoGrowTextarea
+              value={draftValue(activeLang, key)}
+              onChange={e => setDraft(activeLang, key, e.target.value)}
+              rows={1}
+              className="flex-1 bg-slate-700 border-slate-600 text-white text-sm rounded-md px-2.5 py-2 resize-y min-h-[38px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+            />
+          )}
           {/* Per Enda (2026-09-03): after auto-translate already saves everything for a
               whole language in one go, there was no way to tell, box by box, whether
               Save still needed clicking — "to click or not to click, that's the
@@ -695,10 +655,19 @@ export default function TranslationsManager({ authMode, user }) {
             </Button>
           )}
         </div>
-        {preview !== null && (
-          <p className="text-xs text-slate-500 mt-1.5">
-            What a customer would actually see: <span className="text-emerald-400">“{preview}”</span>
+        {hasGaps && (
+          <p className="text-xs text-slate-400 mt-1.5">
+            The coloured blocks are filled in by the app. Translate only the other words. You can drag a block to another place.
           </p>
+        )}
+        {placeholderIssue && (
+          <div className="flex items-center gap-2 mt-2 text-xs text-amber-300">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="flex-1">A coloured block is missing or damaged. Click the button, drag the block to the right place, then click Save.</span>
+            <Button size="sm" onClick={() => setDraft(activeLang, key, repairGaps(translations.en[key], draftValue(activeLang, key)))} className="bg-blue-700/30 hover:bg-blue-700/50 border border-blue-600/50 text-white shrink-0">
+              Put the block back
+            </Button>
+          </div>
         )}
       </div>
     );
@@ -760,27 +729,16 @@ export default function TranslationsManager({ authMode, user }) {
         </div>
       )}
 
-      {/* Calmer, separate from seedWarning above on purpose: nothing failed here, and
-          nothing needs redoing — this is a live, always-current "worth a glance" note,
-          not an alarm. It's the SAME blue-grey tone as the ordinary status boxes above,
-          not the amber/red used for a real problem. */}
       {placeholderIssues.length > 0 && (
         <div className="bg-slate-800/60 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-300 space-y-2">
           <p>
-            {placeholderIssues.length === 1 ? '1 text' : `${placeholderIssues.length} texts`} in {activeLangName} {placeholderIssues.length === 1 ? 'has' : 'have'} a problem with a word in curly brackets, like <code className="text-slate-200 bg-slate-900/60 px-1 rounded">{'{label}'}</code>. The app replaces that word with a real word or number. It must stay exactly as it is in English. Find the text below and correct it.
+            {placeholderIssues.length === 1 ? 'In 1 text, a coloured block is' : `In ${placeholderIssues.length} texts, a coloured block is`} missing or damaged. Click “Show” to go to it.
           </p>
           <ul className="space-y-1.5">
-            {placeholderIssues.map(({ key, english, missing, wrongTokens }) => (
-              <li key={key}>
-                <span className="font-mono text-slate-500">{key}</span> — EN: “{english}”
-                <br />
-                {wrongTokens.length > 0
-                  // The concrete, real-world case: there's already a bracketed bit in the
-                  // box, but the translator translated the word inside it too. Say exactly
-                  // what to change, not just what's "missing" — that alone reads as if
-                  // nothing's there at all when something plainly is.
-                  ? <>the word inside the brackets was translated by mistake. Change <span className="text-amber-300">{wrongTokens.join(', ')}</span> to <span className="text-emerald-300">{missing.join(', ')}</span> (keep the curly brackets).</>
-                  : <>missing <span className="text-amber-300">{missing.join(', ')}</span> — put it back where it sounds natural.</>}
+            {placeholderIssues.map(({ key }) => (
+              <li key={key} className="flex items-center gap-2">
+                <Button size="sm" onClick={() => setSearch(key)} className="h-7 bg-blue-700/30 hover:bg-blue-700/50 border border-blue-600/50 text-white shrink-0">Show</Button>
+                <span>EN: “{asSeen('en', key, englishSource(key))}”</span>
               </li>
             ))}
           </ul>

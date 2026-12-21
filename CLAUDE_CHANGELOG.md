@@ -85,6 +85,23 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-21 — UI translations: coloured blocks instead of {curly brackets} (Enda)
+
+- **Why:** "{n} of {total} {label}" and its explanation read like "some mathematical formula".
+- Texts with gaps now show each gap as a coloured block with an example ("3 of 12 Walks").
+  Blocks can be dragged (mouse or finger) but not typed in or deleted; the words around them
+  are ordinary text. Stored values are unchanged — still "{n} of {total} {label}".
+- New `src/components/admin/GapTextEditor.jsx` (the box) and `src/lib/textGaps.js` (pure text
+  helpers: split, move, repair). Plain texts still use `AutoGrowTextarea`.
+- A missing or damaged gap (e.g. "{rótulo}") shows as a red "?" block, with a "Put the block
+  back" button and a "Show" button at the top of the page.
+- The {label} explanation and the separate customer preview line are gone. A new {gap} name
+  added to the app needs an example in `EXAMPLES` in `TranslationsManager.jsx`, else it shows "…".
+- Tested in Chrome (typing, delete, cut, paste, undo, accents, drag, touch, Arabic).
+  NOT tested in Firefox or Safari.
+- **Files:** the two new ones and `src/components/admin/TranslationsManager.jsx`.
+  No base44/functions files changed.
+
 ## 2026-12-21 — UI translations: "New texts to check" box, A–Z list, plain wording (Enda)
 
 - **Why:** auto-translated texts vanished into a 300-text list in no visible order, so a
