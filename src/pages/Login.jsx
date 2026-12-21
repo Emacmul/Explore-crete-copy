@@ -231,7 +231,7 @@ export default function Login() {
     <div className="min-h-screen flex flex-col items-center justify-center bg-brand p-6">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <img src="/explore-crete-logo.png" alt={t('app.title')} className="w-16 h-16 rounded-2xl shadow-lg mb-4" />
+          <img src="/app-icon-192.png" alt={t('app.title')} className="w-16 h-16 rounded-2xl shadow-lg mb-4" />
           <h1 className="text-2xl font-bold text-white">{t('app.title')}</h1>
           <p className="text-white/70 text-sm mt-1">{t('login.tagline')}</p>
         </div>

@@ -85,6 +85,20 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-21 — One logo everywhere: the yellow mountain; phone icon without a double edge (Enda)
+
+- The home screen icon and browser tab used an old teal picture stored at Base44
+  (`4aafe06dc_generated_image.png`, from before this app was cloned) with rounded corners and
+  a border drawn into it, so the iPhone put a second edge around it. Replaced in `index.html`.
+- New files in `public/`, made from the artwork in `explore-crete-logo.png`: `app-icon-48`,
+  `-180` (iPhone), `-192`, `-512` and `-maskable-512` (Android, smaller drawing so a round
+  icon does not cut it off). Full blue squares, #6491e2, no corners: the phone rounds them.
+- `manifest.json` uses the new icons; Android's start-up background is the same blue now.
+  `icon-192.png` / `icon-512.png` are no longer used.
+- Login screen: the wide logo was squashed into a square; it now uses the square icon.
+- Phones keep the old icon until the app is removed from the home screen and added again.
+- **Files:** `index.html`, `public/`, `src/pages/Login.jsx`. No functions changed.
+
 ## 2026-12-21 — Cloning never waits for the final audio; publishing always does (Enda)
 
 - **Why:** Enda met "Final audio not applied yet" on WAR while trying to get translations
