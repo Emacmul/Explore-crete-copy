@@ -51,7 +51,6 @@ export default async function(req) {
       return Response.json({ error: 'lang and a non-empty entries object are required' }, { status: 400 });
     }
 
-
     // --- authorize: narrators and admins, identical to saveTranslation (2026-12-17) ---
     const editor = await resolveInterfaceEditor(base44, body);
     if (!editor) {
