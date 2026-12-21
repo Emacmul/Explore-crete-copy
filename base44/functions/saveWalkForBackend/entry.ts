@@ -65,6 +65,7 @@ const NARRATOR_WALK_FIELDS = NARRATOR_WALK_WRITE_FIELDS;
 // branch below; only the Update Audio tool (an admin-only action) may set it.
 const NARRATOR_WAYPOINT_FIELDS = NARRATOR_WAYPOINT_WRITE_FIELDS;
 
+
 // Narrators can't reorder/add/remove waypoints in the UI today (drag is
 // disabled, and the add/delete controls are admin-only) — so waypoint count
 // and order are safe invariants to enforce here, not just assume.
