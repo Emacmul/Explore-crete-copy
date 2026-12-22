@@ -85,6 +85,21 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-22 — Bought tours always reach the signed-in account (Enda)
+
+- **Why:** the tour went to the email TYPED on Creem's payment page, which starts empty. A
+  different address or a typo meant: paid, but nothing in the library, and no warning.
+- `BuyButton.jsx` adds `metadata[app_email]=<signed-in email>` to the Creem link (Creem
+  passes payment-link metadata to the webhook). Signed out: link unchanged.
+- `creemWebhook`: `checkout.completed` gives the tour to `metadata.app_email` when it is a
+  valid email, else the typed email (website buyers, as before). Logged when they differ.
+- Refund / dispute: finds the purchase by the checkout id first (saved as `transaction_id`),
+  then the label, then the typed email — so a refund still removes a labelled purchase.
+- Website (WordPress) Buy links carry no label: those buyers still must type their account email.
+- NOT tested against Creem itself: needs one real purchase (see reply of 2026-12-22).
+- **Files:** `src/components/walks/BuyButton.jsx`.
+- **Backend functions changed (need redeploy):** `creemWebhook`.
+
 ## 2026-12-21 — iPhone install message: the five real steps (Enda)
 
 - The old text ("Tap share at the bottom of Safari") is wrong on newer iPhones: share now

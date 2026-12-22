@@ -177,7 +177,19 @@ Deno.serve(async (req) => {
     // refund.created and dispute.created revoke immediately, by design.
     if (eventType === 'refund.created' || eventType === 'dispute.created') {
       const obj = payload || {};
-      const customerEmail = (obj.customer?.email || obj.customer_email || '').toLowerCase().trim();
+      // The purchase may sit under the app account the Buy button labelled, not the email
+      // typed at Creem (see checkout.completed below). The refund carries the original
+      // checkout's id, which recordPurchase saved as transaction_id, so that finds the right
+      // account first; then the label, then the typed email as before (2026-12-22).
+      const typedEmail = (obj.customer?.email || obj.customer_email || '').toLowerCase().trim();
+      const checkoutId = obj.checkout?.id || null;
+      const byTransaction = checkoutId
+        ? (await base44.asServiceRole.entities.Purchase.filter({ processor: 'creem', transaction_id: checkoutId }))
+          .find((p) => p.environment !== 'test')
+        : null;
+      const labelled = String(obj.checkout?.metadata?.app_email || '').toLowerCase().trim();
+      const customerEmail = byTransaction?.buyer_email
+        || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(labelled) ? labelled : typedEmail);
       const productId = obj.product?.id || obj.product_id || obj.order?.product || null;
       if (!customerEmail) {
         console.error('Creem refund/dispute event missing customer email', JSON.stringify(event));
@@ -239,7 +251,17 @@ Deno.serve(async (req) => {
       return Response.json({ received: true, skipped: true, reason: 'recurring_product_membership' });
     }
 
-    const customerEmail = (checkout.customer?.email || checkout.customer_email || '').toLowerCase().trim();
+    // Who gets the tour: the signed-in app account the Buy button labelled the link with
+    // (metadata.app_email, see BuyButton.jsx), not the email typed on Creem's payment page —
+    // a different address or a typo there used to mean paid-but-never-delivered (Enda,
+    // 2026-12-22). Without a usable label (a link opened outside the app, e.g. from the
+    // website) it falls back to the typed email, as before.
+    const typedEmail = (checkout.customer?.email || checkout.customer_email || '').toLowerCase().trim();
+    const labelled = String(checkout.metadata?.app_email || checkout.order?.metadata?.app_email || '').toLowerCase().trim();
+    const customerEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(labelled) ? labelled : typedEmail;
+    if (customerEmail !== typedEmail) {
+      console.log(`Creem checkout ${checkout.id || ''}: tour given to the app account ${customerEmail} (typed at Creem: ${typedEmail || 'none'}).`);
+    }
     const productId = product.id || checkout.product_id;
     // Order/checkout id from Creem — used to dedupe redelivered webhooks.
     const transactionId = checkout.id || checkout.checkout_id || event.id || null;
