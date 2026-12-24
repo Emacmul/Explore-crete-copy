@@ -188,7 +188,9 @@ function progressOf(clone: any, master: any, row: any) {
     let group: 'polished' | 'edited' | 'checked' | 'toDo';
     if (pol != null && String(pol) === String(it.current)) group = 'polished';
     else if (pol != null) group = 'edited';
-    else if (row?.tour_reviewed || stop?.reviewed) group = 'checked';
+    // Polish is required for every waypoint (Enda, 2026-12-24: no skipping), so a "Reviewed"
+    // tick no longer counts as done — only a polish does. 'checked' stays 0, kept so the
+    // shape the screen reads does not change.
     else group = 'toDo';
     out[group] += 1;
     if (group !== 'toDo') continue;
@@ -1214,6 +1216,19 @@ export default async function(req) {
       return Response.json({ ok: true, row });
     }
 
+    // --- the model chosen when the tour was cloned (2026-12-24) ----------------------
+    // Cloning no longer polishes the whole tour, so the model picked in the clone dialog is
+    // simply remembered on the tour's polish record; every waypoint polish then uses it.
+    if (action === 'remember_model') {
+      const model = normalizePolishModel(body?.model);
+      row = row
+        ? await base44.asServiceRole.entities.TranslationPolish.update(row.id, { model })
+        : await base44.asServiceRole.entities.TranslationPolish.create({
+          walk_id: clone.id, language, status: 'idle', stops: [], glossary: [], pending: [], model,
+        });
+      return Response.json({ ok: true, row });
+    }
+
     // --- review ticks ---------------------------------------------------------------
     if (action === 'set_reviewed') {
       if (!row) row = await base44.asServiceRole.entities.TranslationPolish.create({
@@ -1429,8 +1444,10 @@ export default async function(req) {
           humanEdited.push(it.key);
           return false;
         }
+        // A "Reviewed" tick only holds back a whole-tour run. Polishing one waypoint, or the
+        // tour's own texts, always does them: polish is required before audio (2026-12-24).
         const stop = it.uid ? stopRow(row, it.uid) : null;
-        if (stop?.reviewed) {
+        if (stop?.reviewed && scope === 'all') {
           reviewedSkipped.push(it.key);
           return false;
         }
@@ -1518,7 +1535,9 @@ export default async function(req) {
       nextRow.instruction_version = instruction.version;
       // The model chosen in the clone dialog (Enda, 2026-12-14) wins over the per-language
       // setting; the row keeps it, so every later re-polish of this tour uses the same one.
-      nextRow.model = body?.model ? normalizePolishModel(body.model) : instruction.model;
+      // (2026-12-24) It really is kept now: a waypoint polish sends no model, and used to put
+      // the language's default back in place of the tour's own choice.
+      nextRow.model = body?.model ? normalizePolishModel(body.model) : (row?.model ? normalizePolishModel(row.model) : instruction.model);
       nextRow.started_at = new Date().toISOString();
       nextRow.finished_at = '';
       nextRow.started_by_email = String(body?.email || '').toLowerCase() || 'admin (Base44 session)';

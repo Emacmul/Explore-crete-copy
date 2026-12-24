@@ -11,6 +11,9 @@ export function useTourPolish(form, dirty = false) {
   const [polishRow, setPolishRow] = useState(null);
   // Where the polish really stands, counted from the tour's texts now (2026-12-24).
   const [polishProgress, setPolishProgress] = useState(null);
+  // What the audio rule needs (2026-12-24): is polishing switched on, and did the check work?
+  const [polishEnabled, setPolishEnabled] = useState(null);
+  const [polishFailed, setPolishFailed] = useState(false);
 
   const refreshPolish = async () => {
     if (!form?.id || !form?.clone_of) { setPolishRow(null); setPolishProgress(null); return; }
@@ -18,7 +21,10 @@ export function useTourPolish(form, dirty = false) {
       const res = await polishCall('state', { walkId: form.id });
       setPolishRow(res.row || null);
       setPolishProgress(res.progress || null);
+      setPolishEnabled(res.settings ? res.settings.polish_enabled === true : null);
+      setPolishFailed(false);
     } catch {
+      setPolishFailed(true);
       // Leave whatever we already have — a failed refresh must never blank the review screen.
     }
   };
@@ -47,7 +53,8 @@ export function useTourPolish(form, dirty = false) {
     }
   };
 
-  return { polishRow, polishProgress, refreshPolish, setStopReviewed };
+  const polishGate = { progress: polishProgress, enabled: polishEnabled, failed: polishFailed && !polishProgress };
+  return { polishRow, polishProgress, polishGate, refreshPolish, setStopReviewed };
 }
 
 export default useTourPolish;

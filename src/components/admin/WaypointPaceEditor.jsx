@@ -340,7 +340,7 @@ export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, on
     // Audio gate (Enda, 2026-12-12) — this panel's previews are generated audio too, so
     // it waits for the edited text file's import like every other audio tool.
     if (audioLocked) {
-      setError(AUDIO_LOCK_MESSAGE);
+      setError(typeof audioLocked === 'string' ? audioLocked : AUDIO_LOCK_MESSAGE);
       return;
     }
     if (!keysLoadedOk) {

@@ -280,7 +280,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     // (Parse & Generate, Save This Part, a per-line save, the combined build, retry)
     // asks for the key here first, so this one guard blocks them all with the same plain
     // explanation — while the script text itself stays fully editable and translatable.
-    if (audioLocked) throw new Error(AUDIO_LOCK_MESSAGE);
+    if (audioLocked) throw new Error(typeof audioLocked === 'string' ? audioLocked : AUDIO_LOCK_MESSAGE);
     if (apiKeys.google_tts_api_key) return apiKeys.google_tts_api_key;
     const fresh = await reloadApiKeys();
     return fresh?.google_tts_api_key || null;
@@ -1757,7 +1757,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
         <span className="text-xs text-slate-400 ml-1">import, edit, generate audio</span>
       </div>
 
-      {audioLocked && <AudioLockedNotice compact />}
+      {audioLocked && <AudioLockedNotice compact message={typeof audioLocked === 'string' ? audioLocked : undefined} />}
 
       <TranslationPanel
         onTranslated={(text) => {

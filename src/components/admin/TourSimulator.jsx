@@ -21,7 +21,7 @@ const ROLE_LABEL = { primary_start: 'Start', primary_stop: 'Stop', secondary: 'P
 // haversine/buildPath/posAtDistance/fmtDist/fmtTime/TICK_MS moved to
 // src/lib/simulatorGeometry.js (2026-09-27).
 
-export default function TourSimulator({ onPolishStop = null, form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled, audioLocked = false }) {
+export default function TourSimulator({ onPolishStop = null, polishProgress = null, form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled, audioLocked = false }) {
   const trailPath = form.trail_path || [];
   // Filtering out waypoints with no usable lat/lng means every index used inside this
   // component (selectedWpIndex, the map's per-marker index, jumpToWaypoint's
@@ -43,6 +43,9 @@ export default function TourSimulator({ onPolishStop = null, form, onWaypointUpd
   );
   const waypoints = useMemo(() => waypointsWithIndex.map(({ wp }) => wp), [waypointsWithIndex]);
   const toRawIndex = (filteredIndex) => waypointsWithIndex[filteredIndex]?.rawWaypointIndex ?? filteredIndex;
+  // (2026-12-24) The audio lock is per waypoint now: the editor passes a function of the
+  // waypoint's position in the tour, which answers '' (free) or the reason it waits.
+  const audioLockAt = (filteredIndex) => (typeof audioLocked === 'function' ? audioLocked(toRawIndex(filteredIndex)) : audioLocked);
   const isWalkingTour = form.tour_category !== 'DDV';
 
   // Which waypoint's own script/audio is currently open in the editor beside the map.
@@ -1959,21 +1962,32 @@ export default function TourSimulator({ onPolishStop = null, form, onWaypointUpd
                 {/* "Polish this waypoint" (Enda, 2026-12-24): this tab is where a narrator works on
                     a WalkAbout/DriveAbout translation, so the button is here too — not only on
                     the Waypoints tab, which a narrator does not have. */}
-                {onPolishStop && selectedWp && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      const raw = toRawIndex(selectedWpIndex);
-                      onPolishStop(polishStopKey(form.waypoints?.[raw], raw));
-                    }}
-                    title="Claude polishes the texts of this one waypoint"
-                    className="shrink-0 h-9 bg-slate-800 border-purple-600 text-purple-200 hover:bg-purple-900/40 gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" /> Polish this waypoint
-                  </Button>
-                )}
+                {onPolishStop && selectedWp && (() => {
+                  // Step 1 of every waypoint (Enda, 2026-12-24): polish first. Once done the
+                  // button greys out with a tick, so the narrator sees where they are; the
+                  // audio below stays locked until then.
+                  const raw = toRawIndex(selectedWpIndex);
+                  const key = polishStopKey(form.waypoints?.[raw], raw);
+                  const polished = !!polishProgress && !(polishProgress.waypoints || []).some((w) => w.uid === key);
+                  return polished ? (
+                    <span
+                      className="shrink-0 h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800/50 text-xs text-slate-400"
+                      title="This waypoint has been polished. Edit the text if needed, then make the audio."
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Polished
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => onPolishStop(key)}
+                      title="Step 1: Claude polishes the texts of this one waypoint. The audio can be made after that."
+                      className="shrink-0 h-9 bg-purple-600 hover:bg-purple-700 text-white gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Polish this waypoint
+                    </Button>
+                  );
+                })()}
               </div>
 
               {doneLocked && (
@@ -2079,7 +2093,7 @@ export default function TourSimulator({ onPolishStop = null, form, onWaypointUpd
                   </button>
                   <WaypointPaceEditor
                     key={selectedWpIndex}
-                    audioLocked={audioLocked}
+                    audioLocked={audioLockAt(selectedWpIndex)}
                     waypoint={selectedWp}
                     fixedLanguage={targetLanguage}
                     onSave={(updates) => {
@@ -2207,7 +2221,7 @@ export default function TourSimulator({ onPolishStop = null, form, onWaypointUpd
                 <div className={speedMatchMode ? 'hidden' : ''}>
                 <NarrationTtsEditor
                   key={selectedWpIndex}
-                  audioLocked={audioLocked}
+                  audioLocked={audioLockAt(selectedWpIndex)}
                   script={selectedWp.narration_script || ''}
                   audioUrl={selectedWp.audio_clip_url || ''}
                   doneLocked={doneLocked}

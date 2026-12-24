@@ -5,7 +5,6 @@ import { Loader2, LogOut, ShieldCheck, ArrowLeft, Mic, KeyRound, Languages, User
 import { createPageUrl } from '@/utils';
 import { Link } from 'react-router-dom';
 import WalkEditor from './WalkEditor';
-import TourTextTools from './TourTextTools';
 import CloneTourDialog from './CloneTourDialog';
 import HandOverCloneDialog from '@/components/admin/HandOverCloneDialog';
 import WalkAdminList from './WalkAdminList';
@@ -25,7 +24,7 @@ import NarrationDownloadButton from './NarrationDownloadButton';
 import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCategories';
 import { toast } from '@/components/ui/use-toast';
 import { translateWalkField } from '@/lib/fieldTranslation';
-import { runPolishLoop, polishCall, isPolishEnabled } from '@/lib/polishApi';
+import { polishCall } from '@/lib/polishApi';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { isRtlLanguage } from '@/lib/textDirection';
 import { LANGUAGE_CODE_BY_NAME, getGoogleTranslateCode } from '@/lib/i18n';
@@ -518,53 +517,13 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       // narrator's own "Translate" buttons cover them.
       if (lang.toLowerCase() !== 'english') {
         saved = await runCloneAutoTranslation(saved, walkingMaster, lang, (msg) => setCloneProgress(msg));
-        // Claude polish (2026-12-13): straight after the raw translation, the whole tour
-        // goes through the polish automatically — no export, no import, no button. It runs
-        // without asking, and its estimated credits are reported afterwards (a manual
-        // "Polish again" asks first — see PolishRunDialog).
-        // Everything from here is behind the Polish Settings switch (2026-12-13). While it
-        // is off, a new clone costs nothing beyond the translation itself — no Claude call
-        // is made at all. The server enforces the same switch, so this is only what the
-        // narrator is shown.
-        if (await isPolishEnabled()) {
-          setCloneProgress('Polishing with Claude…');
-          try {
-            // The model the narrator chose in the clone dialog (Sonnet unless they picked
-            // Opus) is what this whole tour is polished with. It is recorded on the job row,
-            // so a later "Polish again" keeps it too. This start is what gives the run a job
-            // to drive — without it the loop had nothing to carry on.
-            await polishCall('start', { walkId: saved.id, scope: 'all', model: polishModel });
-            const last = await runPolishLoop(saved.id, (res) => {
-              const p = res?.progress;
-              if (p) setCloneProgress(`Polishing — ${p.polished} of ${p.total} texts…`);
-            });
-            const row = last?.row;
-            if (row) {
-              toast({
-                title: 'Polish complete',
-                description: `${row.texts_polished || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''} · about ${row.estimated_credits || 0} credits (estimate).${row.status === 'paused_cap' ? ' The credit allowance was reached — carry on from the Polish tab.' : ''}`,
-              });
-            }
-            if (last?.protectionUnavailable) {
-              toast({
-                variant: 'destructive',
-                title: 'Terminology protection did not run',
-                description: 'The pronunciation dictionary could not be read, so protected words were not checked. Check them by hand, or polish again once the dictionary is reachable.',
-              });
-            }
-          } catch (err) {
-            toast({
-              variant: 'destructive',
-              title: 'The polish did not run',
-              description: `${err?.message || 'Please try again.'} The translation itself is saved — open the tour's “Polish & review” tab to run it.`,
-            });
-          }
-          // The polished texts were written server-side, so the editor must be handed the
-          // stored tour rather than the pre-polish copy it is still holding.
-          const refreshed = await callWalkFn('getWalksForBackend', {});
-          const list = refreshed.walks || [];
-          setWalks(list);
-          saved = list.find((w) => w.id === saved.id) || saved;
+        // No automatic whole-tour polish any more (Enda, 2026-12-24): it failed on weak
+        // connections, and polishing is now done waypoint by waypoint, as the first step of
+        // each one. The model picked in the clone dialog is remembered for those polishes.
+        try {
+          await polishCall('remember_model', { walkId: saved.id, model: polishModel });
+        } catch {
+          // Not fatal: the waypoint polishes then use the language's default model.
         }
       }
       return saved;
@@ -1087,7 +1046,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             <AlertDialogDescription className="text-slate-300">
               Reviewing “{handOffCheck?.name}” means opening the tour, checking the polished
               wording stop by stop and ticking each one as reviewed. It is required before a
-              translation goes to the Admin, and it also unlocks the audio tools. Go back to
+              translation goes to the Admin. Go back to
               the “Polish &amp; review” tab if you want to check it properly first.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1159,12 +1118,8 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               // on an English master whose every waypoint is already marked done.
               underTabsActions={
                 <>
-                  {/* Export/Import corrected texts: admins only (Enda, 2026-12-14) — the
-                      corrected texts now come back automatically, so narrators no longer
-                      need these two buttons. */}
-                  {(isAdmin || isSuperAdmin) && !editingWalk.clone_of && !isRtlLanguage(editingWalk.target_language) && (
-                    <TourTextTools walk={editingWalk} onImported={handleTourTextsChanged} />
-                  )}
+                  {/* Word Export/Import removed everywhere, English tours included (Enda,
+                      2026-12-24: "much easier to do it waypoint per waypoint"). */}
                   {/* One-click narration download for ElevenLabs (Enda, 2026-12-15):
                       admins only, and only on an APPROVED translated WalkAbout or
                       DriveAbout — a Walk/Hike has no narration to hand over. */}

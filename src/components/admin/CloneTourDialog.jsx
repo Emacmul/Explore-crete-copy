@@ -104,7 +104,7 @@ export default function CloneTourDialog({ open, tour, onClose, onConfirm, exclud
                 onChange={(e) => setModelConfirmed(e.target.checked)}
               />
               <span>
-                I have seen this choice and confirm it. The whole tour will be polished with Claude{' '}
+                I have seen this choice and confirm it. Each waypoint will be polished with Claude{' '}
                 <strong className="text-slate-100">{POLISH_MODELS.find((m) => m.id === model)?.label}</strong>.
               </span>
             </label>

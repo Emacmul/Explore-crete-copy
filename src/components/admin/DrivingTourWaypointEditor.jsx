@@ -1162,7 +1162,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           // English master script nor clear the English reference for the
                           // whole tour — a walkabout/driveabout clone had no reference at all.
                           currentWalkId={walkId}
-                          audioLocked={audioLocked}
+                          audioLocked={typeof audioLocked === 'function' ? audioLocked(index) : audioLocked}
                           script={wp.narration_script || ''}
                           audioUrl={wp.audio_clip_url || ''}
                           onScriptChange={(val) => updateWaypoint(index, 'narration_script', val)}
@@ -1346,7 +1346,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           // Same as the narrator branch above — the clone's own id, so the
                           // English reference and its one-time removal behave identically.
                           currentWalkId={walkId}
-                          audioLocked={audioLocked}
+                          audioLocked={typeof audioLocked === 'function' ? audioLocked(index) : audioLocked}
                           script={wp.narration_script || ''}
                           audioUrl={wp.audio_clip_url || ''}
                           onScriptChange={(val) => updateWaypoint(index, 'narration_script', val)}

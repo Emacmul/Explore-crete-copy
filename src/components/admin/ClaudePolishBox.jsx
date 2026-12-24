@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, ChevronDown, ChevronRight } from 'lucide-react';
 import PolishRunDialog from './PolishRunDialog';
-import TourTextTools from './TourTextTools';
 import TourReplaceBox from './TourReplaceBox';
-import { isRtlLanguage } from '@/lib/textDirection';
 import { polishCall, isPolishEnabled, polishFailureText, protectedProblemText } from '@/lib/polishApi';
 import { polishModelLabel } from '@/lib/polishModels';
 
@@ -177,27 +175,11 @@ export default function ClaudePolishBox({ walk, polishRow, polishProgress = null
               </div>
             </div>
 
-            {/* The Word round trip belongs here, on the second line under the two buttons
-                (Enda, 2026-12-14): export the texts, correct them in Word, import them back —
-                and undo the last import — right where the texts are being worked on. Hebrew and
-                Arabic clones keep their existing system: no Word round trip, exactly as before.
-                Admins only (Enda, 2026-12-14): the corrected texts now come back automatically,
-                so a narrator no longer needs these two buttons. */}
-            {isAdmin && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-slate-700/70 pt-3">
-                <span className="text-xs text-slate-400">Word round trip:</span>
-                {isRtlLanguage(walk.target_language) ? (
-                  <span className="text-xs text-slate-500">Not offered for this language.</span>
-                ) : (
-                  <TourTextTools walk={walk} onImported={onTextsChanged} />
-                )}
-              </div>
-            )}
-
+            {/* Word Export/Import removed (Enda, 2026-12-24): texts are edited waypoint by
+                waypoint in the app itself. */}
             {reviewed && (
               <p className="text-xs text-emerald-300">
-                Marked as reviewed. The audio tools are unlocked{walk.finished ? '' : ' by this'}, and polishing stays off
-                until an admin unlocks the tour.
+                Marked as reviewed. Polishing stays off until an admin unlocks the tour.
               </p>
             )}
             {progress && progress.toDo > 0 && !reviewed && (

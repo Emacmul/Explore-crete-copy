@@ -85,6 +85,25 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Waypoint by waypoint: polish → edit → audio; Word round trip gone
+Enda: polish, text work and audio all per waypoint; narrator can't move on until a waypoint is
+done; polish required (no skip); edit in the app; no Word; no automatic whole-tour polish.
+- Word Export/Import removed from the screens everywhere (ClaudePolishBox for clones, BackendShell
+  for English masters). TourTextTools / importTourTexts are left in place, unused.
+- Audio rule now per waypoint (tourAudioGate.js: audioLockForWaypoint / audioLockForTour):
+  a WBT/DDV translation's waypoint audio unlocks once THAT waypoint is polished; the spoken
+  messages once the tour's own texts are. Clones with an old Word import stay unlocked.
+  "Mark tour as reviewed" no longer unlocks audio. UpdateAudioTool has no tour-wide lock now.
+  useTourPolish exposes polishGate {progress, enabled, failed}; polishing switched off = no lock.
+- Narration & Simulate: "Polish this waypoint" is step 1; greys to "✓ Polished" when done. The
+  existing order rule (next waypoint opens once this one's audio is made) is unchanged.
+- Polish required: a "Reviewed" tick no longer counts as done, and no longer stops a waypoint
+  polish (only a whole-tour run skips reviewed waypoints).
+- Cloning no longer runs a whole-tour polish; new action 'remember_model' stores the model
+  chosen in the clone dialog. Fixed: a waypoint polish used to replace the tour's chosen model
+  with the language default. Clone dialog: "Each waypoint will be polished with …".
+- Tests: server 26/26 + 4/4 + 10/10; browser 36/36 (/tmp/p/t.py), master 4/4, clone 4/4.
+
 ## 2026-12-24 — Polish refusals: which word, which text, how many times
 Enda: "how many, and where".
 - Refusal reason now records the text and counts: `… (narration: English 2×, Claude 0×)` (textWhere()).
