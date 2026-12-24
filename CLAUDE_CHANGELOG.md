@@ -85,6 +85,26 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Claude polish: waypoint by waypoint, counts that add up
+Enda: the box was confusing ("55 + 3 + 95 is not 157", WAR6 listed twice, whole-tour polish jammed).
+- Whole-tour polish button removed from ClaudePolishBox. Polishing is per waypoint, plus a small
+  "Tour name & texts" button (new server scope 'tour', not counted as a whole-tour run).
+  Cloning (BackendShell) still runs scope 'all' as before.
+- polishTranslation 'state' now returns `progress`, counted from the tour's texts as they are now:
+  polished / changed by you after polishing / checked by you (reviewed) / still to polish — always
+  adds up. Old counts were running totals of the last job (skipped hand edits and deleted waypoints
+  never counted; a waypoint polish reset them).
+- tidyStops(): a waypoint first filed by position (idxN) and later given a permanent ID was filed
+  twice; the old entry is now merged onto the real ID, entries of deleted waypoints dropped, queue
+  keys renamed. stopLabel(): each point by its own code (WAR6b), not the shared segment_id.
+- Waypoints without a permanent ID: polished by position key (polishStopKey in polishApi.js), so
+  "Polish this waypoint" now shows on every waypoint. IDs are NOT added to waypoints: that would
+  change waypointDepositoryKey and could detach narration files.
+- "Polish this waypoint" added to TourSimulator (Narration & Simulate) — narrators of WalkAbout /
+  DriveAbout translations have no Waypoints tab, so they never saw it.
+- PolishRunDialog: whole-tour "interrupts" warning removed; wording points to the "Still to polish" list.
+- Tests: server 22/22 (/tmp/q/t2.js) + earlier 13/13; browser 23/23 (/tmp/p/t.py).
+
 ## 2026-12-24 — Admin can hand a translation clone over to a narrator (Enda)
 
 - **Why:** a narrator with weak internet could not clone WAR. Cloning runs the machine

@@ -103,6 +103,108 @@ function stopUid(wp: any, index: number) {
   return String(wp?.waypoint_uid || `idx${index}`);
 }
 
+// The name a waypoint is shown by in the polish lists (Enda, 2026-12-24). segment_id alone
+// is shared by every point of a location (WAR6, WAR6b … all say "WAR6"), so the point's own
+// code in its name or title comes first.
+function stopLabel(wp: any, index: number) {
+  return String(
+    splitTitleCode(wp?.name).code
+    || splitTitleCode(wp?.segment_title).code
+    || wp?.segment_id || wp?.segment_title || wp?.name || `Stop ${index + 1}`,
+  );
+}
+
+// Keeps the polish record in step with the tour as it is now (Enda, 2026-12-24: "WAR6"
+// listed twice). A waypoint without a permanent ID is filed under its position ("idx5");
+// once it gets one (the Word export gives every waypoint one) it was filed a second time
+// under that ID and the old entry stayed forever. Here an old position entry is moved onto
+// the waypoint's real ID (merged, the newer entry winning), and entries for waypoints that
+// no longer exist are dropped. Nothing in the tour itself is touched.
+function tidyStops(row: any, clone: any) {
+  if (!row || !Array.isArray(row.stops)) return { row, changed: false };
+  const waypoints = Array.isArray(clone?.waypoints) ? clone.waypoints : [];
+  const current = new Set(waypoints.map((wp: any, i: number) => stopUid(wp, i)));
+  const rename = new Map<string, string>();
+  const byUid = new Map<string, any>();
+  let changed = false;
+  const fill = (into: any, from: any) => {
+    const out = { ...(from || {}), ...(into || {}) };
+    for (const k of Object.keys(out)) if (out[k] == null && from?.[k] != null) out[k] = from[k];
+    return out;
+  };
+  // Real-ID entries first, so an old position entry is merged INTO them, never over them.
+  const ordered = [...row.stops].sort((a: any, b: any) => Number(String(a?.uid).startsWith('idx')) - Number(String(b?.uid).startsWith('idx')));
+  for (const stop of ordered) {
+    let uid = String(stop?.uid || '');
+    if (!current.has(uid)) {
+      const m = uid.match(/^idx(\d+)$/);
+      const wp = m ? waypoints[Number(m[1])] : null;
+      if (wp?.waypoint_uid && current.has(String(wp.waypoint_uid))) {
+        rename.set(uid, String(wp.waypoint_uid));
+        uid = String(wp.waypoint_uid);
+      } else {
+        changed = true; // its waypoint is gone
+        continue;
+      }
+      changed = true;
+    }
+    const existing = byUid.get(uid);
+    if (!existing) {
+      byUid.set(uid, { ...stop, uid });
+      continue;
+    }
+    changed = true;
+    byUid.set(uid, {
+      ...existing,
+      raw: fill(existing.raw, stop.raw),
+      polished: fill(existing.polished, stop.polished),
+      previous: fill(existing.previous, stop.previous),
+      reviewed: !!(existing.reviewed || stop.reviewed),
+    });
+  }
+  if (!changed) return { row, changed: false };
+  const renameKey = (k: string) => {
+    const m = String(k).match(/^stop:([^:]+)(:.*)$/);
+    return m && rename.has(m[1]) ? `stop:${rename.get(m[1])}${m[2]}` : k;
+  };
+  const next = { ...row, stops: Array.from(byUid.values()) };
+  if (Array.isArray(row.pending)) next.pending = Array.from(new Set(row.pending.map(renameKey)));
+  if (Array.isArray(row.skipped_human_edits)) next.skipped_human_edits = Array.from(new Set(row.skipped_human_edits.map(renameKey)));
+  return { row: next, changed: true };
+}
+
+// Where the polish of this tour really stands, counted from the tour's texts as they are
+// now (Enda, 2026-12-24: "55 + 3 + 95 is not 157"). The old figures were running totals of
+// the last polish job, so texts that left the queue without being polished (edited by hand,
+// waypoint deleted) were never counted, and polishing one waypoint restarted them. Every
+// text is in exactly one group, so the groups always add up to the total.
+function progressOf(clone: any, master: any, row: any) {
+  const items = collectTexts(clone, master);
+  const out = { total: items.length, polished: 0, edited: 0, checked: 0, toDo: 0, tourToDo: 0, waypoints: [] as any[] };
+  const byStop = new Map<string, any>();
+  for (const it of items) {
+    const stop = it.uid ? stopRow(row, it.uid) : null;
+    const pol = polishedFor(row, it);
+    let group: 'polished' | 'edited' | 'checked' | 'toDo';
+    if (pol != null && String(pol) === String(it.current)) group = 'polished';
+    else if (pol != null) group = 'edited';
+    else if (row?.tour_reviewed || stop?.reviewed) group = 'checked';
+    else group = 'toDo';
+    out[group] += 1;
+    if (group !== 'toDo') continue;
+    if (it.kind === 'tour') { out.tourToDo += 1; continue; }
+    let entry = byStop.get(it.uid);
+    if (!entry) {
+      entry = { uid: it.uid, index: it.index, label: stopLabel((clone?.waypoints || [])[it.index], it.index), toDo: 0, failed: !!stop?.not_polished };
+      byStop.set(it.uid, entry);
+      out.waypoints.push(entry);
+    }
+    entry.toDo += 1;
+  }
+  out.waypoints.sort((a, b) => a.index - b.index);
+  return out;
+}
+
 function titleFieldOf(walk: any) {
   return walk?.route_type === 'driving_audio_tour' ? 'segment_title' : 'name';
 }
@@ -137,7 +239,7 @@ function collectTexts(clone: any, master: any) {
   (clone?.waypoints || []).forEach((wp: any, index: number) => {
     const uid = stopUid(wp, index);
     const mwp = masterByUid.get(uid) || masterWaypoints[index] || null;
-    const label = String(wp?.segment_id || wp?.segment_title || wp?.name || `Stop ${index + 1}`);
+    const label = stopLabel(wp, index);
 
     // The stop's title. Its code never reaches Claude (see shared/titleCodes.ts): it is
     // taken off both the English original and the raw translation here, and put back
@@ -980,11 +1082,21 @@ export default async function(req) {
     const language = String(clone.target_language || 'English');
 
     let row = await loadRow(base44, clone.id);
+    const tidied = tidyStops(row, clone);
+    row = tidied.row;
     const instruction = await loadInstruction(base44, language);
 
     if (action === 'state') {
+      // The tidied record is saved, unless a polish is busy writing to it right now (it
+      // saves the tidied version itself on its next step).
+      if (tidied.changed && row?.id && row.status !== 'running') {
+        row = await base44.asServiceRole.entities.TranslationPolish.update(row.id, {
+          stops: row.stops, pending: row.pending || [], skipped_human_edits: row.skipped_human_edits || [],
+        });
+      }
       return Response.json({
         row,
+        progress: progressOf(clone, master, row),
         settings: instruction.settings,
         model: instruction.model,
         instructionVersion: instruction.version,
@@ -1257,7 +1369,9 @@ export default async function(req) {
       if (row?.status === 'running' && action === 'start' && String(row.scope || 'all') === scope) {
         return Response.json({ ok: true, row, resumed: true, settings: instruction.settings });
       }
-      const wholeTour = !scope.startsWith('stop:');
+      // Only a real whole-tour run counts towards a narrator's limit (the tour texts alone
+      // and single waypoints never do).
+      const wholeTour = scope === 'all';
       if (wholeTour && actor.kind === 'narrator' && fullRunsUsed(row) >= NARRATOR_FULL_RUN_LIMIT) {
         throw new UserFacingError(`This whole tour has already been polished ${NARRATOR_FULL_RUN_LIMIT} times, which is the limit. Please ask the Admin if it really needs another polish.`);
       }
@@ -1268,6 +1382,9 @@ export default async function(req) {
       if (scope.startsWith('stop:')) {
         const uid = scope.slice(5);
         candidates = allItems.filter((it) => it.uid === uid);
+      } else if (scope === 'tour') {
+        // The tour's own texts (name, description …), which belong to no waypoint.
+        candidates = allItems.filter((it) => it.kind === 'tour');
       }
 
       const humanEdited: string[] = [];

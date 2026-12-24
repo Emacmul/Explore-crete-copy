@@ -374,7 +374,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // what the polish last wrote, the glossary and the review state. Loaded once per tour and
   // refreshed after every polish, review tick or unlock. A master tour has none, and asking
   // for one is pointless (the English original is never polished).
-  const { polishRow, refreshPolish, setStopReviewed } = useTourPolish(form);
+  const { polishRow, polishProgress, refreshPolish, setStopReviewed } = useTourPolish(form);
   const [interests, setInterests] = useState(DEFAULT_INTERESTS);
   const [editingInterests, setEditingInterests] = useState(false);
   const [newInterest, setNewInterest] = useState('');
@@ -1461,6 +1461,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
     <ClaudePolishBox
       walk={form}
       polishRow={polishRow}
+      polishProgress={polishProgress}
       onRefresh={refreshPolish}
       onTextsChanged={onTextsChanged}
       onApplyTextChanges={applyServerTextChanges}
@@ -2426,6 +2427,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
             set={set}
             masterWalk={masterWalk}
             polishRow={polishRow}
+            polishProgress={polishProgress}
             onRefresh={refreshPolish}
             onTextsChanged={onTextsChanged}
             onApplyTextChanges={applyServerTextChanges}
@@ -2480,7 +2482,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           // that had its own Save Route button.
           <div className="space-y-4">
           {claudePolishBox}
-          <TourSimulator audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
+          <TourSimulator onPolishStop={polishStop} audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
             // Per Enda's follow-up 53 report: this now also accepts an object of
             // several field:value pairs applied together in one rebuild, so
             // TourSimulator's onAudioChange (which used to make three separate calls

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import PolishRunDialog from '@/components/admin/PolishRunDialog';
-import { isPolishEnabled } from '@/lib/polishApi';
+import { isPolishEnabled, polishStopKey } from '@/lib/polishApi';
 
 // "Polish this waypoint" (Enda, 2026-12-24). A whole WalkAbout polished in one run sent
 // Claude so much long narration that Base44 cut the request off ("Network Error"). One
@@ -23,7 +23,12 @@ export function useStopPolish({ form, polishRow, dirty, refreshPolish, applyChan
   const polishStop = allowed ? (stopUid) => setUid(stopUid) : null;
 
   const label = uid
-    ? (form?.waypoints || []).find((wp) => wp.waypoint_uid === uid)?.segment_id || 'this waypoint'
+    ? (() => {
+      const wps = form?.waypoints || [];
+      const i = wps.findIndex((wp, n) => polishStopKey(wp, n) === uid);
+      const wp = wps[i];
+      return (String(wp?.name || '').match(/^[A-Z][A-Z0-9]*[0-9][A-Za-z0-9]*/) || [])[0] || wp?.segment_id || 'this waypoint';
+    })()
     : '';
 
   const dialog = allowed ? (

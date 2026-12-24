@@ -64,6 +64,13 @@ export async function runPolishLoop(walkId, onProgress) {
   return last;
 }
 
+// The key the polish files a waypoint under (2026-12-24): its permanent ID, or its position
+// when it has none yet — exactly as the server does (polishTranslation stopUid), so the
+// "Polish this waypoint" button works on every waypoint, with or without an ID.
+export function polishStopKey(wp, index) {
+  return String(wp?.waypoint_uid || `idx${index}`);
+}
+
 // A readable label for a text key, so a "not polished" list names stops rather than keys.
 export function polishKeyLabel(key, row) {
   const parts = String(key || '').split(':');

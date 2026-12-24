@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Play, Pause, Square, Gauge, Clock, Volume2, AlertTriangle, CheckCircle2, MapPin, Radio, Flag, ChevronDown, ChevronUp, Save, Loader2, Lock, SkipBack, ArrowLeft } from 'lucide-react';
+import { Play, Pause, Square, Gauge, Clock, Volume2, AlertTriangle, CheckCircle2, MapPin, Radio, Flag, ChevronDown, ChevronUp, Save, Loader2, Lock, SkipBack, ArrowLeft, Sparkles } from 'lucide-react';
+import { polishStopKey } from '@/lib/polishApi';
 import { calculateBearing, isBearingInRange, uniqueWaypointSegmentId, waypointDepositoryKey } from '@/lib/routeExport';
 import { uploadToImportDepository } from './DrivingTourWaypointEditor';
 import TourSimulatorMap from './TourSimulatorMap';
@@ -20,7 +21,7 @@ const ROLE_LABEL = { primary_start: 'Start', primary_stop: 'Stop', secondary: 'P
 // haversine/buildPath/posAtDistance/fmtDist/fmtTime/TICK_MS moved to
 // src/lib/simulatorGeometry.js (2026-09-27).
 
-export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled, audioLocked = false }) {
+export default function TourSimulator({ onPolishStop = null, form, onWaypointUpdate, targetLanguage, onSave, saving, onAutoSave, isNarrator, titleEditor, onDepositoryEntry, allWalks = [], jumpRequestIndex = null, onJumpRequestHandled, audioLocked = false }) {
   const trailPath = form.trail_path || [];
   // Filtering out waypoints with no usable lat/lng means every index used inside this
   // component (selectedWpIndex, the map's per-marker index, jumpToWaypoint's
@@ -1955,6 +1956,24 @@ export default function TourSimulator({ form, onWaypointUpdate, targetLanguage, 
                     })}
                   </SelectContent>
                 </Select>
+                {/* "Polish this waypoint" (Enda, 2026-12-24): this tab is where a narrator works on
+                    a WalkAbout/DriveAbout translation, so the button is here too — not only on
+                    the Waypoints tab, which a narrator does not have. */}
+                {onPolishStop && selectedWp && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const raw = toRawIndex(selectedWpIndex);
+                      onPolishStop(polishStopKey(form.waypoints?.[raw], raw));
+                    }}
+                    title="Claude polishes the texts of this one waypoint"
+                    className="shrink-0 h-9 bg-slate-800 border-purple-600 text-purple-200 hover:bg-purple-900/40 gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Polish this waypoint
+                  </Button>
+                )}
               </div>
 
               {doneLocked && (

@@ -1,3 +1,4 @@
+import { polishStopKey } from '@/lib/polishApi';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getNarratorAuthPayload } from '@/lib/useNarratorApiKeys';
 import { Button } from '@/components/ui/button';
@@ -1099,13 +1100,13 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                     {/* Claude polish (2026-12-13): Reviewed tick, the raw machine
                         translation folded away, and a way to put one text back. Only
                         appears once this stop actually has a polish record. */}
-                    {(polishStops.some((s) => s.uid === wp.waypoint_uid) || (onPolishStop && wp.waypoint_uid)) && (
+                    {(polishStops.some((s) => s.uid === polishStopKey(wp, index)) || onPolishStop) && (
                       <StopPolishReview
                         waypoint={wp}
-                        stopRow={polishStops.find((s) => s.uid === wp.waypoint_uid) || null}
+                        stopRow={polishStops.find((s) => s.uid === polishStopKey(wp, index)) || null}
                         titleField={wp.segment_title ? 'segment_title' : 'name'}
-                        onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
-                        onPolish={onPolishStop && wp.waypoint_uid ? () => onPolishStop(wp.waypoint_uid) : null}
+                        onReviewed={(checked) => onStopReviewed && onStopReviewed(polishStopKey(wp, index), checked)}
+                        onPolish={onPolishStop ? () => onPolishStop(polishStopKey(wp, index)) : null}
                         onUseRaw={(field, rawValue) => {
                           if (field.startsWith('caption:')) {
                             const captions = Array.isArray(wp.image_captions) ? [...wp.image_captions] : [];

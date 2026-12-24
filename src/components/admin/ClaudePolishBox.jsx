@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Sparkles, CheckCircle2, AlertTriangle, Undo2, Lock, ChevronDown, ChevronRight } from 'lucide-react';
 import PolishRunDialog from './PolishRunDialog';
 import TourTextTools from './TourTextTools';
 import TourReplaceBox from './TourReplaceBox';
 import { isRtlLanguage } from '@/lib/textDirection';
-import { polishCall, polishKeyLabel, isPolishEnabled } from '@/lib/polishApi';
+import { polishCall, isPolishEnabled } from '@/lib/polishApi';
 import { polishModelLabel } from '@/lib/polishModels';
 
 // The "Claude polish" box (Enda, 2026-12-16): everything to do with polishing a translated
@@ -31,16 +31,14 @@ function writeOpen(open) {
   try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch { /* ignore */ }
 }
 
-// A narrator may polish the whole tour twice (Enda, 2026-12-16) — the server enforces it
-// (polishTranslation NARRATOR_FULL_RUN_LIMIT); this only shows it. Rows from before the
-// counter existed count as one run, exactly as the server counts them.
-const NARRATOR_FULL_RUN_LIMIT = 2;
-function fullRunsUsed(row) {
-  if (row && Number.isFinite(Number(row.full_runs))) return Number(row.full_runs);
-  return row && Object.keys(row.polished || {}).length + (row.stops || []).length > 0 ? 1 : 0;
-}
+// No whole-tour polish button any more (Enda, 2026-12-24): a whole tour in one go was cut
+// off by Base44 ("Network Error"), so polishing is done waypoint by waypoint. This box shows
+// where the polish really stands (counted by the server from the tour's texts now, so the
+// numbers always add up), lists the waypoints that still need it — one click polishes one —
+// and has a small button for the tour's own texts, which belong to no waypoint.
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsChanged, onApplyTextChanges, isAdmin = false, disabled = false, hasUnsavedChanges = false }) {
+export default function ClaudePolishBox({ walk, polishRow, polishProgress = null, onRefresh, onTextsChanged, onApplyTextChanges, isAdmin = false, disabled = false, hasUnsavedChanges = false }) {
   const [open, setOpen] = useState(readOpen);
   // Another copy of the box (another tab) may have been opened or closed meanwhile.
   useEffect(() => {
@@ -50,7 +48,8 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
   }, []);
   const toggle = () => setOpen((o) => { writeOpen(!o); return !o; });
 
-  const [dialogOpen, setDialogOpen] = useState(false);
+  // What the polish window is open for: 'tour' (the tour's own texts) or one waypoint.
+  const [dialogFor, setDialogFor] = useState(null);
   const [busy, setBusy] = useState(false);
   // The Polish Settings switch (2026-12-13). While it is off the polish controls are hidden
   // and the review screen carries on working: reviewing, undo and unlock cost nothing.
@@ -59,14 +58,11 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
 
   const row = polishRow;
   const reviewed = row?.tour_reviewed === true;
-  const running = row?.status === 'running';
-  const paused = row?.status === 'paused_cap';
   const hasPrevious = Object.keys(row?.previous || {}).length > 0;
-  const notPolished = (row?.stops || []).filter((s) => s.not_polished);
+  const progress = polishProgress;
+  const toDoWaypoints = progress?.waypoints || [];
   const flagged = (row?.stops || []).filter((s) => s.needs_review);
-  const runsUsed = fullRunsUsed(row);
-  const runsLeft = Math.max(0, NARRATOR_FULL_RUN_LIMIT - runsUsed);
-  const narratorOutOfRuns = !isAdmin && runsLeft === 0 && !(running || paused);
+  const canPolish = polishEnabled && !busy && !disabled && !reviewed && !walk.finished;
 
   const markReviewed = async () => {
     setBusy(true);
@@ -92,9 +88,17 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
     } finally { setBusy(false); }
   };
 
-  const summary = row
-    ? `${row.texts_polished || 0} of ${row.texts_total || 0} texts polished${reviewed ? ' · reviewed' : ''}`
-    : 'Not polished yet';
+  const summary = progress
+    ? `${progress.polished + progress.edited + progress.checked} of ${progress.total} texts done${reviewed ? ' · reviewed' : ''}`
+    : '…';
+  // One line that always adds up: every text is in exactly one of these groups.
+  const breakdown = progress ? [
+    `${progress.total} texts`,
+    `${progress.polished} polished`,
+    progress.edited ? `${progress.edited} changed by you after polishing` : null,
+    progress.checked ? `${progress.checked} checked by you` : null,
+    `${progress.toDo} still to polish`,
+  ].filter(Boolean) : [];
 
   return (
     <div className="rounded-xl border border-purple-800/60 bg-slate-900/80">
@@ -108,7 +112,7 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
         <Sparkles className="w-4 h-4 text-purple-400" />
         <span className="text-white font-semibold text-sm">Claude polish</span>
         <span className="text-xs text-slate-400 truncate">· {summary}</span>
-        {(notPolished.length > 0 || flagged.length > 0) && (
+        {(toDoWaypoints.some((w) => w.failed) || flagged.length > 0) && (
           <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" title="Something needs checking — open the box" />
         )}
       </button>
@@ -118,32 +122,16 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
           <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs text-slate-400">
-                  {row
-                    ? `${row.texts_polished || 0} of ${row.texts_total || 0} texts polished${row.texts_failed ? `, ${row.texts_failed} not polished` : ''}`
-                    : 'This translation has not been polished yet.'}
-                  {row?.estimated_credits ? ` · about ${row.estimated_credits} credits used (estimate)` : ''}
-                  {/* Which Claude model actually produced this text (2026-12-14) — recorded on
-                      the job row, so an older polish can never be mistaken for a newer one. */}
-                  {row?.model ? ` · Claude ${polishModelLabel(row.model)}` : ''}
+                <p className="text-xs text-slate-200">
+                  {progress ? `${breakdown[0]}: ${breakdown.slice(1).join(', ')}.` : 'Counting the texts…'}
                 </p>
-                {polishEnabled && !isAdmin && (
-                  <p className={`text-xs mt-1 ${narratorOutOfRuns ? 'text-amber-300' : 'text-slate-400'}`}>
-                    {narratorOutOfRuns
-                      ? `The whole tour has been polished ${NARRATOR_FULL_RUN_LIMIT} times — that is the limit. Ask the Admin if it needs another polish.`
-                      : `Whole-tour polishes left: ${runsLeft} of ${NARRATOR_FULL_RUN_LIMIT}.`}
-                  </p>
-                )}
-                {polishEnabled && isAdmin && (
+                {(row?.estimated_credits || row?.model) ? (
                   <p className="text-xs text-slate-500 mt-1">
-                    Whole-tour polishes so far: {runsUsed} (narrators may start {NARRATOR_FULL_RUN_LIMIT}; no limit for an Admin).
+                    {row?.estimated_credits ? `Last polish: about ${row.estimated_credits} credits (estimate)` : 'Last polish'}
+                    {/* Which Claude model actually produced this text (2026-12-14). */}
+                    {row?.model ? ` · Claude ${polishModelLabel(row.model)}` : ''}
                   </p>
-                )}
-                {row?.pending?.length > 0 && (
-                  <p className="text-xs text-amber-300 mt-1">
-                    {row.pending.length} text{row.pending.length === 1 ? '' : 's'} still waiting — carry on where it stopped.
-                  </p>
-                )}
+                ) : null}
                 {!polishEnabled && (
                   <p className="text-xs text-slate-500 mt-1">
                     Claude polish is switched off in Polish Settings — nothing is being spent. Reviewing and editing
@@ -152,17 +140,6 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {polishEnabled && (
-                  <Button
-                    size="sm"
-                    onClick={() => setDialogOpen(true)}
-                    disabled={busy || disabled || reviewed || walk.finished || narratorOutOfRuns}
-                    className="bg-purple-600 hover:bg-purple-700 gap-2"
-                  >
-                    {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                    {running || paused ? 'Carry on polishing' : 'Polish again'}
-                  </Button>
-                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -223,13 +200,50 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
                 until an admin unlocks the tour.
               </p>
             )}
-            {notPolished.length > 0 && (
-              <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3">
-                <p className="text-xs text-amber-200 flex items-center gap-2">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Not polished (still the raw translation):{' '}
-                  {notPolished.map((s) => s.label).join(', ')}
+            {progress && progress.toDo > 0 && !reviewed && (
+              <div className="rounded-lg border border-slate-700 bg-slate-900/40 p-3 space-y-2">
+                <p className="text-xs text-slate-300">
+                  Still to polish{polishEnabled && !walk.finished ? ' — click one to polish it' : ''}:
                 </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {progress.tourToDo > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canPolish}
+                      onClick={() => setDialogFor({ scope: 'tour', title: 'Polish the tour name and texts' })}
+                      title={`${plural(progress.tourToDo, 'text', 'texts')} that belong to the whole tour (name, description …)`}
+                      className="h-7 px-2 text-xs bg-slate-800 border-purple-700 text-purple-100 hover:bg-purple-900/40"
+                    >
+                      Tour name &amp; texts ({progress.tourToDo})
+                    </Button>
+                  )}
+                  {toDoWaypoints.map((w) => (
+                    <Button
+                      key={w.uid}
+                      size="sm"
+                      variant="outline"
+                      disabled={!canPolish}
+                      onClick={() => setDialogFor({ scope: `stop:${w.uid}`, title: `Polish ${w.label}` })}
+                      title={`${plural(w.toDo, 'text', 'texts')} still to polish${w.failed ? ' — the last try did not work' : ''}`}
+                      className={`h-7 px-2 text-xs bg-slate-800 hover:bg-slate-700 gap-1 ${w.failed ? 'border-amber-600 text-amber-200' : 'border-slate-600 text-slate-100'}`}
+                    >
+                      {w.failed && <AlertTriangle className="w-3 h-3" />}
+                      {w.label}
+                    </Button>
+                  ))}
+                </div>
+                {toDoWaypoints.some((w) => w.failed) && (
+                  <p className="text-xs text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3 h-3" /> Orange: the last try did not work. Click to try again.
+                  </p>
+                )}
               </div>
+            )}
+            {progress && progress.toDo === 0 && (
+              <p className="text-xs text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Every text has been polished or checked.
+              </p>
             )}
             {flagged.length > 0 && (
               <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3">
@@ -253,22 +267,15 @@ export default function ClaudePolishBox({ walk, polishRow, onRefresh, onTextsCha
           />
 
 
-          {row?.pending?.length > 0 && (
-            <div className="rounded-lg border border-slate-700 bg-slate-800/40 p-3">
-              <p className="text-xs text-slate-400 mb-1">Still waiting to be polished:</p>
-              <p className="text-xs text-slate-300">
-                {row.pending.slice(0, 12).map((k) => polishKeyLabel(k, row)).join(' · ')}
-                {row.pending.length > 12 ? ` … and ${row.pending.length - 12} more` : ''}
-              </p>
-            </div>
-          )}
-
           <PolishRunDialog
-            open={dialogOpen}
+            open={!!dialogFor}
             walkId={walk.id}
-            scope="all"
-            title="Polish again — whole tour"
-            onClose={() => setDialogOpen(false)}
+            scope={dialogFor?.scope || 'tour'}
+            title={dialogFor?.title}
+            // The server polishes what is SAVED, so unsaved typing must be saved first.
+            blockedReason={hasUnsavedChanges ? 'You have changes that are not saved yet. Click Save first, then polish.' : ''}
+            onChanges={onApplyTextChanges}
+            onClose={() => setDialogFor(null)}
             onFinished={onRefresh}
           />
         </div>

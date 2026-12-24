@@ -23,7 +23,7 @@ const TOUR_TEXTS = [
   { field: 'speed_hint_text', label: 'Speed message', rows: 3 },
 ];
 
-export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, onRefresh, onTextsChanged, onApplyTextChanges, isAdmin = false, disabled = false, hasUnsavedChanges = false }) {
+export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, polishProgress = null, onRefresh, onTextsChanged, onApplyTextChanges, isAdmin = false, disabled = false, hasUnsavedChanges = false }) {
   const row = polishRow;
   return (
     <div className="space-y-4">
@@ -34,6 +34,7 @@ export default function PolishReviewPanel({ walk, set, masterWalk, polishRow, on
       <ClaudePolishBox
         walk={walk}
         polishRow={polishRow}
+        polishProgress={polishProgress}
         onRefresh={onRefresh}
         onTextsChanged={onTextsChanged}
         onApplyTextChanges={onApplyTextChanges}

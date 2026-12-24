@@ -1,3 +1,4 @@
+import { polishStopKey } from '@/lib/polishApi';
 import React from 'react';
 import { Input } from '@/components/ui/input';
 import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
@@ -26,7 +27,7 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 // the waypoint list.
 export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null, guideTour = false, canEditVideo = false , onPolishStop = null }) {
   const locked = !!walk.finished;
-  const polishStopFor = (wp) => polishStops.find((s) => s.uid === wp.waypoint_uid) || null;
+  const polishStopFor = (wp, index) => polishStops.find((s) => s.uid === polishStopKey(wp, index)) || null;
   // Per the Hebrew narrator's request (2026-11-12): the English stays beside every stop
   // until she removes it from the whole clone (EnglishReferenceBar in WalkEditor) — one
   // switch, every stop, no clearing it stop by stop.
@@ -42,11 +43,11 @@ export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave,
           folded away, with a button that puts one text back. */}
       <StopPolishReview
         waypoint={wp}
-        stopRow={polishStopFor(wp)}
+        stopRow={polishStopFor(wp, index)}
         titleField="name"
         disabled={locked}
-        onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
-        onPolish={onPolishStop && wp.waypoint_uid ? () => onPolishStop(wp.waypoint_uid) : null}
+        onReviewed={(checked) => onStopReviewed && onStopReviewed(polishStopKey(wp, index), checked)}
+        onPolish={onPolishStop ? () => onPolishStop(polishStopKey(wp, index)) : null}
         onUseRaw={(field, rawValue) => {
           if (field.startsWith('caption:')) {
             update(index, 'image_captions', setWaypointCaption(wp, Number(field.slice(8)), rawValue));

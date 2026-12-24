@@ -104,12 +104,6 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
                   Estimated cost: <strong className="text-slate-200">about {estimate.credits} credits</strong>. This
                   figure is an estimate — Base44 does not report the exact credits a call costs back to the app.
                 </p>
-                {estimate.interrupts > 0 && (
-                  <p className="text-xs text-amber-300">
-                    The whole-tour polish has not finished. Starting this stops it: its {estimate.interrupts} remaining
-                    text{estimate.interrupts === 1 ? '' : 's'} keep the machine translation until you polish them.
-                  </p>
-                )}
                 {(estimate.humanEdited > 0 || estimate.reviewed > 0) && (
                   <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3 space-y-2">
                     <p className="text-amber-200 text-xs">
@@ -140,7 +134,7 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
             </div>
             <p className="text-xs text-slate-400 pl-6">{progress || 'Starting…'}</p>
             <p className="text-xs text-slate-500 pl-6">
-              You can close this window — the tour will offer to carry on where it stopped.
+              You can close this window. Anything not finished stays on the "Still to polish" list.
             </p>
           </div>
         )}
@@ -157,8 +151,8 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
                 </p>
                 {unpolished > 0 && (
                   <p className="text-xs text-amber-300">
-                    {unpolished} text{unpolished === 1 ? '' : 's'} still waiting (allowance reached or stopped
-                    part-way) — carry on from the Polish tab when you are ready.
+                    {unpolished} text{unpolished === 1 ? '' : 's'} not done yet (allowance reached or stopped
+                    part-way). They stay on the "Still to polish" list.
                   </p>
                 )}
                 <p className="text-xs text-slate-400">
