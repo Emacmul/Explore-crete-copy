@@ -85,6 +85,17 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Polish: say WHY a waypoint was not polished; retry the first step
+Enda: WAR6b "done" but stayed on the list; WAR7b gave a bare "Network Error".
+- The reason a text was refused (stop.error) was saved but never shown. Now shown: under the
+  "Still to polish" list (progress.waypoints[].reason), on the waypoint (StopPolishReview "Why: …"),
+  and in the polish window ("Finished, but not everything worked" + the reason).
+  polishFailureText() in polishApi.js turns the stored reason into plain words.
+- polishCall retries 'start' and 'estimate' once on a lost connection too (was 'run' only);
+  a repeated 'start' simply carries on with the job the first one made.
+- Found while checking live: signing in to the Admin panel elsewhere ends the earlier session
+  (one narr_session_token per AppUser, narrLogin) — my sign-in in the browser pane logged Enda out.
+
 ## 2026-12-24 — Claude polish: waypoint by waypoint, counts that add up
 Enda: the box was confusing ("55 + 3 + 95 is not 157", WAR6 listed twice, whole-tour polish jammed).
 - Whole-tour polish button removed from ClaudePolishBox. Polishing is per waypoint, plus a small

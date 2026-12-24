@@ -195,7 +195,12 @@ function progressOf(clone: any, master: any, row: any) {
     if (it.kind === 'tour') { out.tourToDo += 1; continue; }
     let entry = byStop.get(it.uid);
     if (!entry) {
-      entry = { uid: it.uid, index: it.index, label: stopLabel((clone?.waypoints || [])[it.index], it.index), toDo: 0, failed: !!stop?.not_polished };
+      entry = {
+        uid: it.uid, index: it.index, label: stopLabel((clone?.waypoints || [])[it.index], it.index), toDo: 0,
+        failed: !!stop?.not_polished,
+        // Why the last try did not work — shown to the narrator (Enda, 2026-12-24).
+        reason: stop?.not_polished ? String(stop?.error || '') : '',
+      };
       byStop.set(it.uid, entry);
       out.waypoints.push(entry);
     }

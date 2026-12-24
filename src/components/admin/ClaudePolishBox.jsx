@@ -5,7 +5,7 @@ import PolishRunDialog from './PolishRunDialog';
 import TourTextTools from './TourTextTools';
 import TourReplaceBox from './TourReplaceBox';
 import { isRtlLanguage } from '@/lib/textDirection';
-import { polishCall, isPolishEnabled } from '@/lib/polishApi';
+import { polishCall, isPolishEnabled, polishFailureText } from '@/lib/polishApi';
 import { polishModelLabel } from '@/lib/polishModels';
 
 // The "Claude polish" box (Enda, 2026-12-16): everything to do with polishing a translated
@@ -234,9 +234,16 @@ export default function ClaudePolishBox({ walk, polishRow, polishProgress = null
                   ))}
                 </div>
                 {toDoWaypoints.some((w) => w.failed) && (
-                  <p className="text-xs text-amber-300 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3 h-3" /> Orange: the last try did not work. Click to try again.
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-xs text-amber-300 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3 h-3" /> Orange: the last try did not work. Click to try again.
+                    </p>
+                    {toDoWaypoints.filter((w) => w.failed && w.reason).map((w) => (
+                      <p key={w.uid} className="text-xs text-amber-200 pl-5">
+                        <strong>{w.label}:</strong> {polishFailureText(w.reason)}
+                      </p>
+                    ))}
+                  </div>
                 )}
               </div>
             )}

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Loader2, Sparkles, AlertTriangle } from 'lucide-react';
-import { polishCall, runPolishLoop } from '@/lib/polishApi';
+import { polishCall, runPolishLoop, polishFailureText } from '@/lib/polishApi';
 
 // "Polish again" — estimate first, then run, then a plain summary (2026-12-13).
 //
@@ -70,6 +70,17 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
   };
 
   const unpolished = (summary?.pending || []).length;
+  // The texts this run could not polish, and why (Enda, 2026-12-24) — "Polish complete"
+  // alone made a refused text look done.
+  const failedHere = (() => {
+    if (!summary || !Number(summary.texts_failed || 0)) return [];
+    if (String(scope).startsWith('stop:')) {
+      const stop = (summary.stops || []).find((s) => s.uid === String(scope).slice(5));
+      return stop?.not_polished ? [{ label: String(stop.label || '').replace(/ \((narration|caption \d+)\)$/, ''), reason: stop.error }] : [];
+    }
+    if (scope === 'tour' && summary.last_error) return [{ label: 'Tour', reason: String(summary.last_error).replace(/^[^:]*:\s*/, '') }];
+    return [];
+  })();
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -146,9 +157,16 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
             ) : summary ? (
               <>
                 <p className="text-slate-100">
-                  Polish complete — {summary.texts_polished || 0} text{(summary.texts_polished || 0) === 1 ? '' : 's'}{' '}
-                  polished, {summary.texts_failed || 0} not polished.
+                  {Number(summary.texts_failed || 0) > 0 ? 'Finished, but not everything worked' : 'Polish complete'} —{' '}
+                  {summary.texts_polished || 0} text{(summary.texts_polished || 0) === 1 ? '' : 's'} polished,{' '}
+                  {summary.texts_failed || 0} not polished.
                 </p>
+                {failedHere.map((f, i) => (
+                  <p key={i} className="flex items-start gap-2 text-xs text-amber-300">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{polishFailureText(f.reason)} It keeps the raw translation and stays on the list.</span>
+                  </p>
+                ))}
                 {unpolished > 0 && (
                   <p className="text-xs text-amber-300">
                     {unpolished} text{unpolished === 1 ? '' : 's'} not done yet (allowance reached or stopped

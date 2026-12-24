@@ -24,7 +24,9 @@ export async function polishCall(action, payload = {}) {
   try {
     response = await send();
   } catch (err) {
-    if (action !== 'run' || !isLostConnection(err)) throw err;
+    // 'start' and 'estimate' are safe to repeat too: a second 'start' for the same thing
+    // simply carries on with the job the first one created (2026-12-24, WAR7b).
+    if (!['run', 'start', 'estimate'].includes(action) || !isLostConnection(err)) throw err;
     await new Promise((r) => setTimeout(r, 5000));
     try {
       response = await send();
@@ -69,6 +71,21 @@ export async function runPolishLoop(walkId, onProgress) {
 // "Polish this waypoint" button works on every waypoint, with or without an ID.
 export function polishStopKey(wp, index) {
   return String(wp?.waypoint_uid || `idx${index}`);
+}
+
+// Why a waypoint was not polished, in plain words (Enda, 2026-12-24: "so I can see what's
+// wrong"). The server stores the reason with the waypoint; it was never shown.
+export function polishFailureText(reason) {
+  const r = String(reason || '').trim();
+  if (!r) return '';
+  if (/protected term/i.test(r)) {
+    const term = (r.match(/[“"]([^”"]+)[”"]/) || [])[1];
+    return term
+      ? `Claude changed or left out the protected word “${term}”, so its version was not used.`
+      : 'Claude changed or left out a protected word, so its version was not used.';
+  }
+  if (/empty or incomplete/i.test(r)) return 'Claude sent back an empty or cut-off text, so it was not used.';
+  return `The polish call failed: ${r}`;
 }
 
 // A readable label for a text key, so a "not polished" list names stops rather than keys.

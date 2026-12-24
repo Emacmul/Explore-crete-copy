@@ -1,3 +1,4 @@
+import { polishFailureText } from '@/lib/polishApi';
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -39,7 +40,7 @@ export default function StopPolishReview({ waypoint, stopRow, titleField = 'name
         </label>
         <div className="flex items-center gap-2">
           {stopRow?.not_polished && (
-            <span className="text-[11px] text-amber-300 flex items-center gap-1">
+            <span className="text-[11px] text-amber-300 flex items-center gap-1" title={polishFailureText(stopRow?.error)}>
               <AlertTriangle className="w-3 h-3" /> Not polished — still the raw translation
             </span>
           )}
@@ -73,6 +74,9 @@ export default function StopPolishReview({ waypoint, stopRow, titleField = 'name
           )}
         </div>
       </div>
+      {stopRow?.not_polished && stopRow?.error && (
+        <p className="text-[11px] text-amber-200">Why: {polishFailureText(stopRow.error)}</p>
+      )}
 
       {open && hasRaw && (
         <div className="space-y-2 border-t border-slate-700 pt-2">
