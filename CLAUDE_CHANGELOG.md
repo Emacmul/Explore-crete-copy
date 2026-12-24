@@ -85,6 +85,23 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Admin can hand a translation clone over to a narrator (Enda)
+
+- **Why:** a narrator with weak internet could not clone WAR. Cloning runs the machine
+  translation and the Claude polish in the narrator's own browser; a slow connection breaks it.
+  Now an admin clones (good connection) and hands the clone over.
+- New "Hand over to a narrator" button in the editor's tool row: admins only, on an
+  unfinished translation clone. `HandOverCloneDialog.jsx` lists narrator accounts
+  (`listAppUsersAdmin`, role narrator) and calls `cloneWalkForBackend` with
+  `{ handOverWalkId, toEmail }`.
+- Server (`cloneWalkForBackend`, `handOver`): admin only; clone only; not "Translation
+  finished"; target must be a staff account. For a narrator the usual rules hold: no other
+  unfinished translation, and not a tour she has already translated — the refusal names
+  the tour in the way. Sets `assigned_narrator_email`; resets `TranslationPolish.full_runs`
+  to 0, so the admin's polish does not use up her two whole-tour polishes.
+- **Files:** `BackendShell.jsx`, new `HandOverCloneDialog.jsx`.
+- **Backend functions changed (need redeploy):** `cloneWalkForBackend`.
+
 ## 2026-12-24 — Claude polish: "Network Error" on WAR fixed; "Polish this waypoint" (Enda)
 
 - **Why:** whole-tour polish of WAR (long narrations, Opus) failed with "Network Error". One

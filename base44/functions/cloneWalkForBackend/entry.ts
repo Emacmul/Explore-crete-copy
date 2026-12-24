@@ -39,6 +39,8 @@ export default async function(req) {
     const actor = await resolveActor(base44, body);
     if (!actor) return Response.json({ error: 'Not authorized' }, { status: 403 });
 
+    if (body?.handOverWalkId) return await handOver(base44, actor, body);
+
     const { originalId, targetLanguage } = body || {};
     const lang = String(targetLanguage || '').trim();
     if (!originalId || !lang) {
@@ -271,3 +273,62 @@ export default async function(req) {
     return internalError('cloneWalkForBackend', error);
   }
 }
+
+// --- Hand a clone over to a narrator (Enda, 2026-12-24) ------------------------------
+// Cloning runs the machine translation and the Claude polish in the browser, which takes a
+// long time and breaks on a weak connection. An admin with a good connection clones the
+// tour instead and hands it to the narrator, who carries on from there.
+//   - Admins only. A clone only — never an English master — and not one already ticked
+//     "Translation finished" (that one is waiting for review, not for a narrator).
+//   - The narrator's own rules still hold: one unfinished translation at a time, and each
+//     English tour only once. A refusal names the tour that is in the way.
+//   - The admin's whole-tour polish does not count against the narrator's two.
+const STAFF_ROLES = ['narrator', 'admin', 'super_admin'];
+
+async function handOver(base44: any, actor: any, body: any) {
+  if (actor.kind !== 'admin') return Response.json({ error: 'Only an Admin can hand a translation over.' }, { status: 403 });
+  const to = String(body?.toEmail || '').trim().toLowerCase();
+  if (!to) return Response.json({ error: 'Choose the narrator first.' }, { status: 400 });
+
+  const clone = await base44.asServiceRole.entities.Walk.get(String(body.handOverWalkId))
+    .catch((e: any) => (e?.status === 404 ? null : Promise.reject(e)));
+  if (!clone) return Response.json({ error: 'Tour not found.' }, { status: 404 });
+  if (!clone.clone_of) return Response.json({ error: 'Only a translation can be handed over, not an English tour.' }, { status: 400 });
+  if (clone.finished) {
+    return Response.json({ error: 'This translation is marked "Translation finished". Untick that first if the narrator should work on it.' }, { status: 409 });
+  }
+  if (String(clone.assigned_narrator_email || '').toLowerCase() === to) {
+    return Response.json({ error: 'This translation already belongs to that person.' }, { status: 409 });
+  }
+
+  const users = await base44.asServiceRole.entities.AppUser.filter({}, '-created_date', 5000);
+  const person = (Array.isArray(users) ? users : []).find((u: any) => String(u.email || '').toLowerCase() === to);
+  if (!person || !STAFF_ROLES.includes(person.role)) {
+    return Response.json({ error: 'That email does not belong to a narrator account.' }, { status: 400 });
+  }
+
+  if (person.role === 'narrator') {
+    const theirs = await base44.asServiceRole.entities.Walk.filter({ assigned_narrator_email: to });
+    const list = (Array.isArray(theirs) ? theirs : []).filter((w: any) => w.clone_of && String(w.id) !== String(clone.id));
+    const label = (w: any) => `${w.name || w.code || 'a tour'}${w.target_language ? ` (${w.target_language})` : ''}`;
+    const open = list.find((w: any) => !w.finished);
+    if (open) {
+      return Response.json({ error: `${to} is still working on ${label(open)}. A narrator works on one translation at a time.` }, { status: 409 });
+    }
+    const sameTour = list.find((w: any) => String(w.clone_of) === String(clone.clone_of));
+    if (sameTour) {
+      return Response.json({ error: `${to} has already translated this tour: ${label(sameTour)}. Each tour can be translated by a narrator only once.` }, { status: 409 });
+    }
+  }
+
+  const saved = await base44.asServiceRole.entities.Walk.update(String(clone.id), { assigned_narrator_email: to });
+
+  // Fresh count of whole-tour polishes for the new owner.
+  const rows = await base44.asServiceRole.entities.TranslationPolish.filter({ walk_id: String(clone.id) });
+  for (const row of Array.isArray(rows) ? rows : []) {
+    await base44.asServiceRole.entities.TranslationPolish.update(row.id, { full_runs: 0 });
+  }
+
+  return Response.json({ ok: true, walk: { ...clone, ...(saved || {}), assigned_narrator_email: to } });
+}
+

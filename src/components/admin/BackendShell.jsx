@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
-import { Loader2, LogOut, ShieldCheck, ArrowLeft, Mic, KeyRound, Languages } from 'lucide-react';
+import { Loader2, LogOut, ShieldCheck, ArrowLeft, Mic, KeyRound, Languages, UserRoundCheck } from 'lucide-react';
 import { createPageUrl } from '@/utils';
 import { Link } from 'react-router-dom';
 import WalkEditor from './WalkEditor';
 import TourTextTools from './TourTextTools';
 import CloneTourDialog from './CloneTourDialog';
+import HandOverCloneDialog from '@/components/admin/HandOverCloneDialog';
 import WalkAdminList from './WalkAdminList';
 import WalksDashboard from './WalksDashboard';
 import AdminStartScreen from './AdminStartScreen';
@@ -42,6 +43,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   const [editingWalk, setEditingWalk] = useState(null);
   // "Clone and translate" from inside an open English tour (Enda, 2026-12-12).
   const [cloneOpen, setCloneOpen] = useState(false);
+  const [handOverOpen, setHandOverOpen] = useState(false);
   // Plain-language step the clone's translation is on right now ("Translating the stops —
   // 12 of 25 done…"), shown inside the clone dialog. A tour with 25 stops and long
   // narration takes several minutes, and the dialog used to sit on one unchanging line for
@@ -1182,8 +1184,36 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
                       <Languages className="w-3.5 h-3.5" /> Clone and translate
                     </Button>
                   )}
+                  {/* Hand over (Enda, 2026-12-24): an admin clones for a narrator whose
+                      connection can't manage the long translation + polish, then hands
+                      the clone to them. */}
+                  {(isAdmin || isSuperAdmin || unrestricted) && editingWalk.clone_of && !editingWalk.finished && (
+                    <Button
+                      size="sm"
+                      onClick={() => setHandOverOpen(true)}
+                      className="h-8 text-xs gap-1.5 bg-purple-600 hover:bg-purple-700"
+                      title="Give this translation to a narrator, who carries on with it in their Narr Studio."
+                    >
+                      <UserRoundCheck className="w-3.5 h-3.5" /> Hand over to a narrator
+                    </Button>
+                  )}
                 </>
               }
+            />
+            <HandOverCloneDialog
+              open={handOverOpen}
+              walk={editingWalk}
+              narrAuth={narrAuth}
+              onClose={() => setHandOverOpen(false)}
+              onDone={(updated, person) => {
+                setHandOverOpen(false);
+                setWalks((prev) => prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w)));
+                setEditingWalk(null);
+                toast({
+                  title: 'Handed over',
+                  description: `${person?.name || updated.assigned_narrator_email} now has “${updated.name}” in their Narr Studio.`,
+                });
+              }}
             />
             <CloneTourDialog
               open={cloneOpen}
