@@ -41,6 +41,7 @@ export default async function(req) {
 
     if (body?.handOverWalkId) return await handOver(base44, actor, body);
 
+
     const { originalId, targetLanguage } = body || {};
     const lang = String(targetLanguage || '').trim();
     if (!originalId || !lang) {
