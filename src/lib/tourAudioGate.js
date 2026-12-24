@@ -27,7 +27,7 @@ export const AUDIO_LOCK_TITLE = 'Polish first, then audio';
 
 export const TOUR_AUDIO_LOCK_MESSAGE =
   'The spoken messages can be made once the tour\'s own texts have been polished. '
-  + 'Click "Tour name & texts" in the Claude polish box first.';
+  + 'Click "Tour name & texts" in the Editra box first.';
 
 const CHECKING_MESSAGE = 'Checking whether this has been polished…';
 const CHECK_FAILED_MESSAGE = 'Could not check whether this has been polished. Reload the page and try again.';

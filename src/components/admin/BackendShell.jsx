@@ -625,7 +625,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       toast({
         title: `${n} rule${n === 1 ? '' : 's'} learned for ${learned.language}`,
         description: p > 0
-          ? `${p} sent for your decision in Polish Settings → Learned rules.`
+          ? `${p} sent for your decision in Editra Settings → Learned rules.`
           : 'They are now sent with every polish of that language.',
       });
     }

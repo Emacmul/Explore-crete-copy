@@ -88,16 +88,17 @@ export function polishFailureText(reason) {
   if (!r) return '';
   if (/protected term/i.test(r)) {
     const term = (r.match(/[“"]([^”"]+)[”"]/) || [])[1];
-    const d = r.match(/\(([^:()]+): English (\d+)×, Claude (\d+)×\)/);
+    const d = r.match(/\(([^:()]+): English (\d+)×, (?:Claude|Editra) (\d+)×\)/);
     if (term && d) {
-      return `In the ${d[1]}, the English has the protected word “${term}” ${times(d[2])}, Claude's version ${times(d[3])}. So Claude's version was not used.`;
+      return `In the ${d[1]}, the English has the protected word “${term}” ${times(d[2])}, Editra's version ${times(d[3])}. So Editra's version was not used.`;
     }
     return term
-      ? `Claude changed or left out the protected word “${term}”, so its version was not used.`
-      : 'Claude changed or left out a protected word, so its version was not used.';
+      ? `Editra changed or left out the protected word “${term}”, so its version was not used.`
+      : 'Editra changed or left out a protected word, so its version was not used.';
   }
-  if (/empty or incomplete/i.test(r)) return 'Claude sent back an empty or cut-off text, so it was not used.';
-  return `The polish call failed: ${r}`;
+  if (/empty or incomplete/i.test(r)) return 'Editra sent back an empty or cut-off text, so it was not used.';
+  // Old saved reasons can still name the service; it is never shown by name (2026-12-24).
+  return `The polish step failed: ${r.replace(/Claude|Anthropic/g, 'Editra')}`;
 }
 
 // A readable label for a text key, so a "not polished" list names stops rather than keys.

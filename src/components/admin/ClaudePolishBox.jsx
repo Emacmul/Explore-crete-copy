@@ -104,11 +104,11 @@ export default function ClaudePolishBox({ walk, polishRow, polishProgress = null
         type="button"
         onClick={toggle}
         className="w-full flex items-center gap-2 px-4 py-2.5 text-left hover:bg-slate-800/60 rounded-xl"
-        title={open ? 'Close the Claude polish box' : 'Open the Claude polish box'}
+        title={open ? 'Close the Editra box' : 'Open the Editra box'}
       >
         {open ? <ChevronDown className="w-4 h-4 text-slate-300" /> : <ChevronRight className="w-4 h-4 text-slate-300" />}
         <Sparkles className="w-4 h-4 text-purple-400" />
-        <span className="text-white font-semibold text-sm">Claude polish</span>
+        <span className="text-white font-semibold text-sm">Editra</span>
         <span className="text-xs text-slate-400 truncate">· {summary}</span>
         {(toDoWaypoints.some((w) => w.failed) || flagged.length > 0) && (
           <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" title="Something needs checking — open the box" />
@@ -127,12 +127,12 @@ export default function ClaudePolishBox({ walk, polishRow, polishProgress = null
                   <p className="text-xs text-slate-500 mt-1">
                     {row?.estimated_credits ? `Last polish: about ${row.estimated_credits} credits (estimate)` : 'Last polish'}
                     {/* Which Claude model actually produced this text (2026-12-14). */}
-                    {row?.model ? ` · Claude ${polishModelLabel(row.model)}` : ''}
+                    {row?.model ? ` · ${polishModelLabel(row.model)}` : ''}
                   </p>
                 ) : null}
                 {!polishEnabled && (
                   <p className="text-xs text-slate-500 mt-1">
-                    Claude polish is switched off in Polish Settings — nothing is being spent. Reviewing and editing
+                    Editra is switched off in Editra Settings — nothing is being spent. Reviewing and editing
                     below work exactly as they did.
                   </p>
                 )}

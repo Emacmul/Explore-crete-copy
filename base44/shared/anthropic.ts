@@ -32,7 +32,7 @@ export async function callClaudeJson(prompt: string, apiKey: string, model: stri
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error(`Anthropic refused the call (${res.status}): ${String(detail).slice(0, 300)}`);
+    throw new Error(`The Editra service refused the step (${res.status}): ${String(detail).slice(0, 300)}`);
   }
 
   const data = await res.json();
@@ -42,7 +42,7 @@ export async function callClaudeJson(prompt: string, apiKey: string, model: stri
     .join('');
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('Claude returned no JSON');
+  if (start === -1 || end <= start) throw new Error('Editra sent back an unreadable answer');
   const parsed = JSON.parse(text.slice(start, end + 1));
   const reported = data?.usage || {};
   return {

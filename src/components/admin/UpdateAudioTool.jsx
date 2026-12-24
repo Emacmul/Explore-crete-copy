@@ -143,7 +143,7 @@ function WaypointRow({ wp, index, onReplaceAudio }) {
         {isDone ? (
           <Badge className="bg-emerald-900/50 text-emerald-300 border-emerald-700 gap-1 shrink-0"><CheckCircle2 className="w-3 h-3" /> Final audio applied</Badge>
         ) : (
-          <Badge className="bg-amber-900/40 text-amber-300 border-amber-700 gap-1 shrink-0"><AlertTriangle className="w-3 h-3" /> AI draft — needs update</Badge>
+          <Badge className="bg-amber-900/40 text-amber-300 border-amber-700 gap-1 shrink-0"><AlertTriangle className="w-3 h-3" /> Draft audio — needs update</Badge>
         )}
       </div>
 
@@ -213,7 +213,7 @@ export default function UpdateAudioTool({ tours, onReplaceAudio }) {
         <div>
           <h2 className="text-lg font-bold text-white flex items-center gap-2"><Volume2 className="w-5 h-5 text-amber-400" /> Update Audio</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Replace each waypoint's AI-generated draft narration with the final PCV
+            Replace each waypoint's draft narration with the final PCV
             (Professional Cloned Voice) audio. A tour can't be published until every
             audio-triggered waypoint here is marked done.
           </p>
@@ -250,7 +250,7 @@ export default function UpdateAudioTool({ tours, onReplaceAudio }) {
           ? 'This tour has no audio-triggered waypoints.'
           : allDone
             ? <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4" /> All {audioWaypoints.length} waypoints have their final audio — ready to publish.</span>
-            : <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> {doneCount}/{audioWaypoints.length} waypoints updated — the rest still have the AI draft. Publishing is blocked until all of them are done.</span>}
+            : <span className="flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> {doneCount}/{audioWaypoints.length} waypoints updated — the rest still have the draft audio. Publishing is blocked until all of them are done.</span>}
       </div>
 
       <div className="space-y-2">

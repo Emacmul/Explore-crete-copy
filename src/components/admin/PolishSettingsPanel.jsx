@@ -89,10 +89,10 @@ export default function PolishSettingsPanel() {
       await polishCall('settings_save', { scope: 'settings', ...limits, polish_enabled: next });
       setLimits({ ...limits, polish_enabled: next });
       toast({
-        title: next ? 'Claude polish switched on' : 'Claude polish switched off',
+        title: next ? 'Editra switched on' : 'Editra switched off',
         description: next
           ? 'The automatic polish after cloning and the “Polish again” buttons are back.'
-          : 'No Claude call is made anywhere — cloning and translating now costs nothing extra.',
+          : 'Editra is not used anywhere — cloning and translating now costs nothing extra.',
       });
     } catch (err) {
       toast({ variant: 'destructive', title: 'Could not save the switch', description: err.message });
@@ -111,7 +111,7 @@ export default function PolishSettingsPanel() {
         await polishCall('settings_save', { scope: 'model', language, model });
         toast({
           title: `Model saved for ${language}`,
-          description: `${language} tours are now polished with Claude ${polishModelLabel(model)}. Existing translations are untouched.`,
+          description: `${language} tours are now polished by Editra (${polishModelLabel(model)}). Existing translations are untouched.`,
         });
       } else {
         const scope = section;
@@ -149,9 +149,9 @@ export default function PolishSettingsPanel() {
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4">
-        <h2 className="text-white font-semibold">Claude polish — wording and limits</h2>
+        <h2 className="text-white font-semibold">Editra — wording and limits</h2>
         <p className="text-sm text-slate-400 mt-1">
-          What Claude is told when it polishes a translation, per language, plus the credit
+          What Editra is told when it polishes a translation, per language, plus the credit
           allowance for one polishing operation. Changes apply to future polishes only.
         </p>
       </div>
@@ -159,13 +159,13 @@ export default function PolishSettingsPanel() {
       <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 flex items-start justify-between gap-4">
         <div>
           <h3 className="text-white font-semibold">
-            Claude polish is {limits.polish_enabled === true ? 'on' : 'off'}
+            Editra is {limits.polish_enabled === true ? 'on' : 'off'}
           </h3>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
-            While it is off, no Claude call is made anywhere: a new clone is only translated, and
-            “Polish again” is refused by the server before anything is spent. Everything built for the
-            polish is kept, so switching it back on restores the automatic step after cloning and the
-            buttons exactly as they were. Word export and import are not affected either way.
+            While it is off, Editra is not used anywhere: a new clone is only translated, and every
+            polish is refused by the server before anything is spent. Everything built for it is kept,
+            so switching it back on restores the buttons exactly as they were. While it is off, the
+            audio of a translation is not held back waiting for a polish.
           </p>
         </div>
         <Switch
@@ -206,7 +206,7 @@ export default function PolishSettingsPanel() {
       {section === 'model' ? (
         <div className="rounded-xl border border-slate-700 bg-slate-800/60 p-4 space-y-4 max-w-lg">
           <div>
-            <Label className="text-slate-300 mb-1.5 block text-sm">Claude model for {language}</Label>
+            <Label className="text-slate-300 mb-1.5 block text-sm">Editra level for {language}</Label>
             <Select value={model} onValueChange={setModel}>
               <SelectTrigger className="bg-slate-700 border-slate-600 text-white"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -216,8 +216,8 @@ export default function PolishSettingsPanel() {
               </SelectContent>
             </Select>
             <p className="text-xs text-slate-500 mt-1">
-              Sonnet is the default and the cheaper of the two. Opus is stronger on nuance and costs more per call at
-              Anthropic. The choice applies to future polishes of {language} tours; every polish records the model it
+              Standard is the default and the cheaper of the two. Thorough is stronger on nuance and costs more per
+              step. The choice applies to future polishes of {language} tours; every polish records the model it
               used, and that is shown on the tour's “Polish &amp; review” tab.
             </p>
           </div>
@@ -243,7 +243,7 @@ export default function PolishSettingsPanel() {
             </p>
           </div>
           <div>
-            <Label className="text-slate-300 mb-1.5 block text-sm">Estimated credits per Claude call</Label>
+            <Label className="text-slate-300 mb-1.5 block text-sm">Estimated credits per Editra step</Label>
             <Input
               type="number"
               min={0.01}
@@ -253,9 +253,9 @@ export default function PolishSettingsPanel() {
               className="bg-slate-700 border-slate-600 text-white"
             />
             <p className="text-xs text-slate-500 mt-1">
-              Since the polish runs on your own Anthropic key, a call costs no Base44 credits — Anthropic bills it
+              Editra runs on your own key, so a step costs no Base44 credits — it is billed to that key
               directly. This number is now only the arithmetic behind the self-stop, so it sits at 0.01: a tour
-              would have to make 10,000 calls to reach the allowance above.
+              would have to make 10,000 steps to reach the allowance above.
             </p>
           </div>
           <div>

@@ -85,6 +85,21 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — The polish is called "Editra"; no Claude/Anthropic/AI on any screen
+Enda: some narrators (and maybe admins later) are very anti-AI. "Change it everywhere."
+- Every on-screen "Claude polish" / "Claude …" is now "Editra"; "Polish Settings" is "Editra
+  Settings"; "Claude call(s)" are "steps"; "machine translation" is "first translation".
+- Model names shown as "Standard" (was Sonnet) and "Thorough" (was Opus) — polishModels.js labels
+  only; the ids sent to the server are unchanged.
+- "AI draft" in Update Audio is "Draft audio".
+- Server messages a user can see (polishTranslation, shared/anthropic.ts) say Editra; the secret
+  is still named ANTHROPIC_API_KEY (renaming it would need a change in Base44 secrets).
+  Refusal reasons now record "Editra N×"; polishFailureText reads old and new, and replaces the
+  old names in any older saved reason.
+- Code names (ClaudePolishBox etc.) and comments are unchanged — never shown. Left alone: the
+  OAuth consent page's "AI client" (about connecting outside AI apps).
+- Tests: browser 38/38 + screens 4/4; server 26/26 + 4/4.
+
 ## 2026-12-24 — "Save this line" lost the edit silently
 Enda: edited a line in WAR1a-PS (Dutch); neither "Save this line" nor "Save Route" kept it.
 - Cause (reproduced in the browser with the old file): commitSegmentEdit asked for the Google key

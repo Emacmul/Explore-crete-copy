@@ -5,8 +5,8 @@
 // Base44's model names do not apply. These must stay identical to POLISH_MODELS in
 // base44/shared/polishDefaults.ts, which is what the server actually sends.
 export const POLISH_MODELS = [
-  { id: 'claude-sonnet-5', label: 'Sonnet' },
-  { id: 'claude-opus-5', label: 'Opus' },
+  { id: 'claude-sonnet-5', label: 'Standard' },
+  { id: 'claude-opus-5', label: 'Thorough' },
 ];
 
 export const DEFAULT_POLISH_MODEL = POLISH_MODELS[0].id;
@@ -14,5 +14,5 @@ export const DEFAULT_POLISH_MODEL = POLISH_MODELS[0].id;
 // "Sonnet", "Opus" — or a plain fallback for a row saved before this existed.
 export function polishModelLabel(id) {
   const match = POLISH_MODELS.find((m) => m.id === String(id || '').trim());
-  return match ? match.label : 'Sonnet';
+  return match ? match.label : 'Standard';
 }

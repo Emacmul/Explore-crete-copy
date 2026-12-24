@@ -851,7 +851,7 @@ function snippetAround(text: string, forms: TermForm[]) {
 // as typed and the narrator is told so.
 async function lookUpForms(language: string, find: string, replaceWith: string, model: string) {
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
-  if (!apiKey) return { forms: [], note: 'Other forms (plurals and so on) could not be looked up: no Anthropic key is saved.' };
+  if (!apiKey) return { forms: [], note: 'Other forms (plurals and so on) could not be looked up: no Editra key (ANTHROPIC_API_KEY) is saved.' };
   const prompt = `A narrator is correcting a ${language} translation of a tour text. Everywhere in the tour, they want to replace the ${language} words "${find}" with "${replaceWith}".
 
 List the OTHER forms in which "${find}" can appear in ordinary ${language} running text, each with the matching form of "${replaceWith}" (same number, case, gender agreement and article), so both can be swapped one for one:
@@ -1187,7 +1187,7 @@ export default async function(req) {
     if (action === 'learn_rules') {
       const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
       if (!anthropicKey) {
-        throw new UserFacingError('No Anthropic API key is saved, so the corrections cannot be studied. Add ANTHROPIC_API_KEY in Application Secrets.');
+        throw new UserFacingError('No Editra key is saved, so the corrections cannot be studied. Add ANTHROPIC_API_KEY in Application Secrets.');
       }
       const result = await learnLanguageRules({
         base44,
@@ -1402,7 +1402,7 @@ export default async function(req) {
       // a button or an old page still offers it. 'estimate' is allowed through: it only
       // counts texts and never calls Claude.
       if (action === 'start' && !(await polishSwitchedOn(base44))) {
-        throw new UserFacingError('The Claude polish is switched off in Polish Settings, so nothing was polished and nothing was spent.');
+        throw new UserFacingError('Editra is switched off in Editra Settings, so nothing was polished and nothing was spent.');
       }
       if (clone.finished === true) {
         throw new UserFacingError('This translation has been handed to the Admin. It can only be polished again once an Admin unlocks it.');
@@ -1572,7 +1572,7 @@ export default async function(req) {
       const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
       if (!anthropicKey) {
         throw new UserFacingError(
-          'No Anthropic API key is saved. Add ANTHROPIC_API_KEY in Application Secrets, then run the polish again.',
+          'No Editra key is saved. Add ANTHROPIC_API_KEY in Application Secrets, then run the polish again.',
         );
       }
       if (!row) return Response.json({ error: 'Nothing is being polished.' }, { status: 400 });
@@ -1645,7 +1645,7 @@ export default async function(req) {
         const m = missing[0];
         protectedFailures.push({
           item: d.item,
-          reason: `the protected term “${m.term}” is missing or changed (${textWhere(d.item)}: English ${m.expected}×, Claude ${m.found}×)`,
+          reason: `the protected term “${m.term}” is missing or changed (${textWhere(d.item)}: English ${m.expected}×, Editra ${m.found}×)`,
         });
         return false;
       });

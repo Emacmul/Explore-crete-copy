@@ -1981,7 +1981,7 @@ export default function TourSimulator({ onPolishStop = null, polishProgress = nu
                       type="button"
                       size="sm"
                       onClick={() => onPolishStop(key)}
-                      title="Step 1: Claude polishes the texts of this one waypoint. The audio can be made after that."
+                      title="Step 1: Editra polishes the texts of this one waypoint. The audio can be made after that."
                       className="shrink-0 h-9 bg-purple-600 hover:bg-purple-700 text-white gap-1.5"
                     >
                       <Sparkles className="w-3.5 h-3.5" /> Polish this waypoint

@@ -87,10 +87,10 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
       <DialogContent className="bg-slate-800 border-slate-700 text-white max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-purple-400" /> {title || 'Polish with Claude'}
+            <Sparkles className="w-5 h-5 text-purple-400" /> {title || 'Polish with Editra'}
           </DialogTitle>
           <DialogDescription className="text-slate-400">
-            Claude rewrites the machine translation into natural, informal, spoken language, checking every
+            Editra rewrites the first translation into natural, informal, spoken language, checking every
             text against the English original and leaving protected terminology untouched.
           </DialogDescription>
         </DialogHeader>
@@ -108,8 +108,7 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
             ) : estimate ? (
               <>
                 <p className="text-slate-200">
-                  {estimate.texts} text{estimate.texts === 1 ? '' : 's'} to polish, in about {estimate.calls} Claude
-                  call{estimate.calls === 1 ? '' : 's'}.
+                  {estimate.texts} text{estimate.texts === 1 ? '' : 's'} to polish, in about {estimate.calls} step{estimate.calls === 1 ? '' : 's'}.
                 </p>
                 <p className="text-slate-400">
                   Estimated cost: <strong className="text-slate-200">about {estimate.credits} credits</strong>. This
@@ -174,7 +173,7 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
                   </p>
                 )}
                 <p className="text-xs text-slate-400">
-                  {summary.calls || 0} Claude call{(summary.calls || 0) === 1 ? '' : 's'}, about{' '}
+                  {summary.calls || 0} step{(summary.calls || 0) === 1 ? '' : 's'}, about{' '}
                   {summary.estimated_credits || 0} credits (estimate).
                 </p>
                 {protectionUnavailable && (

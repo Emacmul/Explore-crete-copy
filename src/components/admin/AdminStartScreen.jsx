@@ -440,7 +440,7 @@ export default function AdminStartScreen({
           {onPolishSettings && (
             <Button variant="outline" onClick={onPolishSettings} className="bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 gap-2 h-auto py-3 justify-start">
               <Sparkles className="w-5 h-5 text-purple-400 shrink-0" />
-              <div className="text-left min-w-0 whitespace-normal"><p className="font-medium">Polish Settings</p><p className="text-xs text-slate-400">Claude wording, language rules, credit limits</p></div>
+              <div className="text-left min-w-0 whitespace-normal"><p className="font-medium">Editra Settings</p><p className="text-xs text-slate-400">Editra wording, language rules, credit limits</p></div>
             </Button>
           )}
         </div>

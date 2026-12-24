@@ -53,7 +53,7 @@ export default function NarrationDownloadButton({ walk }) {
       onClick={download}
       disabled={busy}
       className="h-8 text-xs gap-1.5 bg-teal-600 hover:bg-teal-700"
-      title="Download this tour's whole narration as one plain text file for ElevenLabs. Breaks are written in the format set in Polish Settings."
+      title="Download this tour's whole narration as one plain text file for ElevenLabs. Breaks are written in the format set in Editra Settings."
     >
       {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
       Download narration
