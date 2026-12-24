@@ -87,8 +87,17 @@ const TOUR_LABELS: Record<string, string> = {
 // Raised from 8 texts / 6,000 characters (2026-12-14): fewer, fuller calls. Forty short
 // texts per call is still small enough that one malformed answer cannot cost a whole
 // tour, and the character cap stays so a call holding long narrations is still bounded.
+// Lowered from 24,000 characters (Enda, 2026-12-24): a WalkAbout's long narrations filled a
+// call so full that Opus needed minutes to answer, Base44 cut the request off, and the
+// browser only saw "Network Error" — Anthropic was paid, nothing was saved, and "Carry on"
+// sent the same oversized call again. 8,000 keeps one call well inside the time limit.
 const MAX_ITEMS_PER_CALL = 40;
-const MAX_CHARS_PER_CALL = 24000;
+const MAX_CHARS_PER_CALL = 8000;
+// Base44 stops a backend function after 5 minutes. One step makes its first Claude call
+// whatever happens; retries and the correction pass only start while this much time has
+// not yet gone by, so a step always ends (and saves) well inside the limit. Texts left over
+// stay in the queue and the next step takes them.
+const STEP_TIME_BUDGET_MS = 120_000;
 
 function stopUid(wp: any, index: number) {
   return String(wp?.waypoint_uid || `idx${index}`);
@@ -374,7 +383,8 @@ function preservationProblem(item: any, text: string) {
 
 // --- one batch --------------------------------------------------------------------
 
-async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit, apiKey, model }: any) {
+async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit, apiKey, model, startedAt = Date.now() }: any) {
+  const outOfTime = () => Date.now() - startedAt > STEP_TIME_BUDGET_MS;
   // Every protected term is swapped for a marker before it is sent, and swapped back
   // afterwards — the same mechanism the raw translation already uses, so a term cannot be
   // "translated" by accident. `restore` is per text because the markers are numbered per text.
@@ -422,7 +432,10 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
 
   // Attempt 1, then (on failure) halves, then the texts on their own — each text gets at
   // most `retryLimit` attempts, and a text that still fails keeps its raw translation.
-  const attempt = async (subset: any[], attemptNo: number, note = ''): Promise<{ done: any[]; failed: any[] }> => {
+  const attempt = async (subset: any[], attemptNo: number, note = ''): Promise<{ done: any[]; failed: any[]; deferred?: any[] }> => {
+    // A further try after the first would risk running past Base44's limit: leave these
+    // texts in the queue for the next step instead (2026-12-24).
+    if (attemptNo > 0 && outOfTime()) return { done: [], failed: [], deferred: subset, terms: [] };
     try {
       const answer = await ask(subset, note);
       const { done, failed } = apply(subset, answer);
@@ -432,13 +445,13 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
       }
       // Split the batch: the texts that came back fine are kept, the rest retried smaller.
       const retried = await attempt(failed.map((f: any) => f.item), attemptNo + 1);
-      return { done: [...done, ...retried.done], failed: retried.failed, terms: answer.terms || [] };
+      return { done: [...done, ...retried.done], failed: retried.failed, deferred: retried.deferred || [], terms: answer.terms || [] };
     } catch (err: any) {
       if (subset.length > 1 && attemptNo < retryLimit) {
         const mid = Math.ceil(subset.length / 2);
         const a = await attempt(subset.slice(0, mid), attemptNo + 1);
         const b = await attempt(subset.slice(mid), attemptNo + 1);
-        return { done: [...a.done, ...b.done], failed: [...a.failed, ...b.failed], terms: [] };
+        return { done: [...a.done, ...b.done], failed: [...a.failed, ...b.failed], deferred: [...(a.deferred || []), ...(b.deferred || [])], terms: [] };
       }
       return { done: [], failed: subset.map((s: any) => ({ item: s, reason: String(err?.message || 'the polish call failed') })), terms: [] };
     }
@@ -456,7 +469,10 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
     corrections.push({ ...d, missing });
   }
   const stillBad: any[] = [];
-  if (corrections.length > 0) {
+  if (corrections.length > 0 && outOfTime()) {
+    // No time left for the correction call: keep the texts, flagged for the narrator.
+    for (const c of corrections) stillBad.push({ item: c.item, text: c.text });
+  } else if (corrections.length > 0) {
     const note = `CORRECTION NEEDED: these exact pieces were lost or altered and must appear unchanged, character for character: ${corrections
       .flatMap((c: any) => c.missing)
       .join(', ')}. Keep every <break …> tag exactly where it was.`;
@@ -479,6 +495,7 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
     done: [...kept, ...stillBad],
     flagged: stillBad.map((s: any) => s.item.key),
     failed: first.failed,
+    deferred: first.deferred || [],
     terms: first.terms || [],
     usage,
   };
@@ -1233,11 +1250,13 @@ export default async function(req) {
       if (row?.tour_reviewed) {
         throw new UserFacingError('This tour is marked as reviewed. It can only be polished again once an Admin unlocks it.');
       }
-      if (row?.status === 'running' && action === 'start') {
+      const scope = String(body?.scope || 'all');
+      // Carry on with a running job only when the same thing is asked for again. Polishing
+      // one waypoint while the whole tour is still running (or the other way round) starts
+      // the new job instead — it used to silently carry on with the old one (2026-12-24).
+      if (row?.status === 'running' && action === 'start' && String(row.scope || 'all') === scope) {
         return Response.json({ ok: true, row, resumed: true, settings: instruction.settings });
       }
-
-      const scope = String(body?.scope || 'all');
       const wholeTour = !scope.startsWith('stop:');
       if (wholeTour && actor.kind === 'narrator' && fullRunsUsed(row) >= NARRATOR_FULL_RUN_LIMIT) {
         throw new UserFacingError(`This whole tour has already been polished ${NARRATOR_FULL_RUN_LIMIT} times, which is the limit. Please ask the Admin if it really needs another polish.`);
@@ -1286,6 +1305,10 @@ export default async function(req) {
         humanEdited: humanEdited.length,
         reviewed: reviewedSkipped.length,
         skippedKeys: [...humanEdited, ...reviewedSkipped],
+        // An unfinished polish that this one would replace: its leftover texts keep their
+        // machine translation (the dialog says so before anything starts).
+        interrupts: row && ['running', 'paused_cap'].includes(row.status) && String(row.scope || 'all') !== scope
+          ? (Array.isArray(row.pending) ? row.pending.length : 0) : 0,
       };
 
       if (action === 'estimate') {
@@ -1369,6 +1392,7 @@ export default async function(req) {
 
     // --- run one batch ---------------------------------------------------------------
     if (action === 'run') {
+      const stepStartedAt = Date.now();
       // The last gate before a Claude call: a job left 'running' from before the switch was
       // turned off stops here, quietly, instead of continuing to spend.
       if (!(await polishSwitchedOn(base44))) {
@@ -1437,6 +1461,7 @@ export default async function(req) {
         glossary: row.glossary || [],
         protectedWords,
         retryLimit: Number(row.retry_limit || DEFAULT_SETTINGS.retry_limit),
+        startedAt: stepStartedAt,
       });
 
       // The protected-term lock applies to the polish itself (2026-12-15): a text that comes
@@ -1481,12 +1506,14 @@ export default async function(req) {
       const failedKeys = new Set(outcome.failed.map((f: any) => f.item.key));
       const flagged = new Set(outcome.flagged || []);
       const textByKey = new Map(outcome.done.map((d: any) => [d.item.key, d.text]));
-
+      // Exactly what this step wrote, so an open editor can show it without reloading.
+      const writtenTexts: Record<string, string> = {};
       for (const it of batch) {
         if (!writtenKeys.has(it.key)) continue;
         // Stored exactly as it was written to the clone, code and all — otherwise the next
         // run would read the stored value as a hand edit.
         const text = titleWithCode(textByKey.get(it.key), it.codePrefix || '');
+        writtenTexts[it.key] = text;
         if (it.kind === 'tour') {
           if (nextRow.polished[it.field] != null) nextRow.previous[it.field] = it.current;
           nextRow.polished[it.field] = text;
@@ -1516,6 +1543,8 @@ export default async function(req) {
       for (const r of codesRepaired) {
         const stop = (nextRow.stops || []).find((s: any) => s.uid === r.uid);
         if (stop?.polished && stop.polished[r.field] != null) stop.polished[r.field] = r.to;
+        const repairedItem = allItems.find((it) => it.uid === r.uid && it.field === r.field && it.kind !== 'caption');
+        if (repairedItem) writtenTexts[repairedItem.key] = r.to;
       }
 
       for (const f of outcome.failed) {
@@ -1578,6 +1607,7 @@ export default async function(req) {
         usage: outcome.usage,
         protectionUnavailable,
         codesRestored: codesRepaired.length,
+        changes: textChanges(allItems, writtenTexts),
         progress: {
           polished: saved.texts_polished,
           total: saved.texts_total,

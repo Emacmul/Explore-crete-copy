@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ChevronDown, ChevronRight, Undo2, AlertTriangle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Undo2, AlertTriangle, Sparkles } from 'lucide-react';
 
 // The per-stop half of the narrator's review screen (2026-12-13).
 //
@@ -16,7 +16,9 @@ const FIELD_LABELS = {
   narration_script: 'Narration',
 };
 
-export default function StopPolishReview({ waypoint, stopRow, titleField = 'name', disabled = false, onUseRaw, onReviewed }) {
+// `onPolish` (2026-12-24): polish just this waypoint — small enough to finish in one go,
+// where a whole WalkAbout with long narrations ran past Base44's time limit.
+export default function StopPolishReview({ waypoint, stopRow, titleField = 'name', disabled = false, onUseRaw, onReviewed, onPolish = null }) {
   const [open, setOpen] = useState(false);
   const raw = stopRow?.raw || {};
   const hasRaw = Object.keys(raw).length > 0 || (raw.captions || []).length > 0;
@@ -56,6 +58,17 @@ export default function StopPolishReview({ waypoint, stopRow, titleField = 'name
             >
               {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
               Raw translation
+            </Button>
+          )}
+          {onPolish && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={disabled}
+              onClick={onPolish}
+              className="h-7 px-2 text-xs bg-purple-600 hover:bg-purple-700 gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Polish this waypoint
             </Button>
           )}
         </div>

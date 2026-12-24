@@ -22,6 +22,7 @@ import TourPricingPanel from '@/components/admin/TourPricingPanel';
 import PolishReviewPanel from '@/components/admin/PolishReviewPanel';
 import ClaudePolishBox from '@/components/admin/ClaudePolishBox';
 import useTourPolish from '@/hooks/useTourPolish';
+import useStopPolish from '@/hooks/useStopPolish';
 import DrivingTourWaypointEditor from './DrivingTourWaypointEditor';
 import DrivingTourExportPanel from './DrivingTourExportPanel';
 import TourSimulator from './TourSimulator';
@@ -1449,6 +1450,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
     });
   };
 
+  // "Polish this waypoint" (2026-12-24) — see hooks/useStopPolish.jsx.
+  const { polishStop, stopPolishDialog } = useStopPolish({ form, polishRow, dirty, refreshPolish, applyChanges: applyServerTextChanges });
+
   // The collapsible Claude polish box (Enda, 2026-12-16), shown above the stops on the
   // Waypoints and Narration & Simulate tabs of a translation clone, and above the tour
   // texts on the Polish & review tab — so polishing and "Replace in whole tour" are at hand
@@ -2354,7 +2358,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 are dragged into order, which a separate scroll box would get in the way of). */}
             <div className={form.clone_of ? 'max-h-[75vh] overflow-y-auto pr-1 rounded-lg' : ''}>
             {form.clone_of && !isDrivingAudioTour ? (
-              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} guideTour={!!form.guide_tour} canEditVideo={!isNarrator} />
+              <WalkingCloneWaypointEditor walk={form} onChange={wps => set('waypoints', wps)} onAutoSave={requestAutoSave} masterWaypoints={masterWalk?.waypoints || null} polishStops={polishRow?.stops || []} onStopReviewed={setStopReviewed} onPolishStop={polishStop} guideTour={!!form.guide_tour} canEditVideo={!isNarrator} />
             ) : (
               // Per Enda (2026-11-23): a Walk/Hike now uses the SAME Waypoints editor as a
               // WalkAbout and a DriveAbout — waypoint role, segment number, location code,
@@ -2385,6 +2389,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 masterWaypoints={masterWalk?.waypoints || null}
                 polishStops={polishRow?.stops || []}
                 onStopReviewed={setStopReviewed}
+                onPolishStop={polishStop}
                 // Clone (WalkAbout/DriveAbout): photos locked, captions editable.
                 isClone={!!form.clone_of} guideTour={!!form.guide_tour}
                 onOpenSimulator={isDrivingAudioTour ? (rawIndex) => {
@@ -2414,6 +2419,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           </div>
         )}
 
+        {stopPolishDialog}
         {activeTab === 'polish' && form.clone_of && (
           <PolishReviewPanel
             walk={form}

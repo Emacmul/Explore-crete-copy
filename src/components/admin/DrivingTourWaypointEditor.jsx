@@ -267,7 +267,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false, onPolishStop = null }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1099,12 +1099,13 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                     {/* Claude polish (2026-12-13): Reviewed tick, the raw machine
                         translation folded away, and a way to put one text back. Only
                         appears once this stop actually has a polish record. */}
-                    {polishStops.some((s) => s.uid === wp.waypoint_uid) && (
+                    {(polishStops.some((s) => s.uid === wp.waypoint_uid) || (onPolishStop && wp.waypoint_uid)) && (
                       <StopPolishReview
                         waypoint={wp}
                         stopRow={polishStops.find((s) => s.uid === wp.waypoint_uid) || null}
                         titleField={wp.segment_title ? 'segment_title' : 'name'}
                         onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
+                        onPolish={onPolishStop && wp.waypoint_uid ? () => onPolishStop(wp.waypoint_uid) : null}
                         onUseRaw={(field, rawValue) => {
                           if (field.startsWith('caption:')) {
                             const captions = Array.isArray(wp.image_captions) ? [...wp.image_captions] : [];

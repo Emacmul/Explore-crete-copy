@@ -24,7 +24,7 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 // (getWalksForBackend already returns exactly name/description for a narrator's own walking
 // master); matched by index, which is how clone creation and its translation batch preserve
 // the waypoint list.
-export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null, guideTour = false, canEditVideo = false }) {
+export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave, masterWaypoints = null, polishStops = [], onStopReviewed = null, guideTour = false, canEditVideo = false , onPolishStop = null }) {
   const locked = !!walk.finished;
   const polishStopFor = (wp) => polishStops.find((s) => s.uid === wp.waypoint_uid) || null;
   // Per the Hebrew narrator's request (2026-11-12): the English stays beside every stop
@@ -46,6 +46,7 @@ export default function WalkingCloneWaypointEditor({ walk, onChange, onAutoSave,
         titleField="name"
         disabled={locked}
         onReviewed={(checked) => onStopReviewed && wp.waypoint_uid && onStopReviewed(wp.waypoint_uid, checked)}
+        onPolish={onPolishStop && wp.waypoint_uid ? () => onPolishStop(wp.waypoint_uid) : null}
         onUseRaw={(field, rawValue) => {
           if (field.startsWith('caption:')) {
             update(index, 'image_captions', setWaypointCaption(wp, Number(field.slice(8)), rawValue));

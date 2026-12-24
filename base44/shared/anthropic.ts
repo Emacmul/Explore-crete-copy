@@ -25,6 +25,9 @@ export async function callClaudeJson(prompt: string, apiKey: string, model: stri
       system: JSON_ONLY_SYSTEM,
       messages: [{ role: 'user', content: prompt }],
     }),
+    // A call that hangs is given up on before Base44's 5-minute limit cuts the whole step
+    // off, so the step can still save what it finished (2026-12-24).
+    signal: AbortSignal.timeout(170_000),
   });
 
   if (!res.ok) {

@@ -85,6 +85,32 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Claude polish: "Network Error" on WAR fixed; "Polish this waypoint" (Enda)
+
+- **Why:** whole-tour polish of WAR (long narrations, Opus) failed with "Network Error". One
+  step packed up to 24,000 characters into a Claude call; Opus needed minutes, Base44 cut
+  the request off (5-minute limit), Anthropic was paid, nothing saved, and "Carry on
+  polishing" sent the same oversized step again.
+- `polishTranslation`: `MAX_CHARS_PER_CALL` 24,000 → 8,000. New `STEP_TIME_BUDGET_MS`
+  (120 s): retries and the correction pass only start inside the budget; texts not reached
+  stay in the queue (`deferred`) for the next step instead of failing.
+  `shared/anthropic.ts`: Claude calls give up after 170 s.
+- A running job is only resumed when the SAME scope is asked for. Before, polishing one stop
+  while a whole-tour job was "running" silently carried on the whole tour. The estimate now
+  reports `interrupts` (texts the replaced job leaves unpolished); the dialog says so.
+- `run` returns `changes` (exactly the texts it wrote). The stop dialog applies them to the
+  open editor straight away, without marking it unsaved.
+- **New:** "Polish this waypoint" button in `StopPolishReview` (both waypoint editors), via
+  `src/hooks/useStopPolish.jsx`. Blocked with "Save first" when the editor has unsaved
+  changes. Hidden when polish is off, the clone is handed in, or the tour is marked reviewed.
+  Not counted against a narrator's 2 whole-tour runs (unchanged server rule).
+- `polishApi.js`: a `run` step whose connection is lost is retried once after 5 s, then a
+  plain message.
+- Tested with the real function and a slow fake Claude, and in the browser (driving and
+  walk clones). NOT tested against real Claude/Base44 timing.
+- **Backend functions changed (need redeploy):** `polishTranslation`. Also shared file
+  `base44/shared/anthropic.ts`, used by `polishTranslation` only (via languageRuleLearning too).
+
 ## 2026-12-22 — Bought tours always reach the signed-in account (Enda)
 
 - **Why:** the tour went to the email TYPED on Creem's payment page, which starts empty. A

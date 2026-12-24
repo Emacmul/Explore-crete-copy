@@ -11,7 +11,9 @@ import { polishCall, runPolishLoop } from '@/lib/polishApi';
 // figure labelled as an estimate (Base44 does not report a per-call credit cost back to the
 // app, so the rate is an admin setting). While it runs, the line moves; closing the dialog
 // pauses it, and the tour offers to carry on where it stopped.
-export default function PolishRunDialog({ open, walkId, scope = 'all', title, onClose, onFinished }) {
+// `blockedReason` stops it before anything is asked or spent (e.g. unsaved edits), and
+// `onChanges` receives exactly the texts the run wrote, so an open editor can show them.
+export default function PolishRunDialog({ open, walkId, scope = 'all', title, onClose, onFinished, blockedReason = '', onChanges }) {
   const [phase, setPhase] = useState('estimate'); // estimate | confirm | running | done
   const [estimate, setEstimate] = useState(null);
   const [error, setError] = useState('');
@@ -29,6 +31,11 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
     setSummary(null);
     setProtectionUnavailable(false);
     setIncludeKeys([]);
+    if (blockedReason) {
+      setError(blockedReason);
+      setPhase('confirm');
+      return;
+    }
     (async () => {
       try {
         const res = await polishCall('estimate', { walkId, scope });
@@ -47,6 +54,8 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
     try {
       await polishCall('start', { walkId, scope, includeKeys });
       const last = await runPolishLoop(walkId, (res) => {
+        // Written texts are applied after every step, so they show even if a later step fails.
+        if (onChanges && Array.isArray(res?.changes) && res.changes.length > 0) onChanges(res.changes);
         const p = res?.progress;
         if (p) setProgress(`${p.polished} of ${p.total} texts polished…`);
         if (res?.protectionUnavailable) setProtectionUnavailable(true);
@@ -95,6 +104,12 @@ export default function PolishRunDialog({ open, walkId, scope = 'all', title, on
                   Estimated cost: <strong className="text-slate-200">about {estimate.credits} credits</strong>. This
                   figure is an estimate — Base44 does not report the exact credits a call costs back to the app.
                 </p>
+                {estimate.interrupts > 0 && (
+                  <p className="text-xs text-amber-300">
+                    The whole-tour polish has not finished. Starting this stops it: its {estimate.interrupts} remaining
+                    text{estimate.interrupts === 1 ? '' : 's'} keep the machine translation until you polish them.
+                  </p>
+                )}
                 {(estimate.humanEdited > 0 || estimate.reviewed > 0) && (
                   <div className="rounded-lg border border-amber-700/50 bg-amber-900/20 p-3 space-y-2">
                     <p className="text-amber-200 text-xs">

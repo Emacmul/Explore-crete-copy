@@ -7,12 +7,32 @@ import { getNarratorAuthPayload } from '@/lib/useNarratorApiKeys';
 // resumable and cost-capped: each call polishes a few texts, saves them, and says where it
 // got to. Closing the page mid-way loses nothing — the job row keeps the queue, and
 // `runPolishLoop` simply carries on from the front of it next time.
+//
+// A step whose connection is lost before any answer arrives (the browser's "Network Error")
+// is tried once more, after a short wait, before anyone sees an error (2026-12-24). That is
+// safe: the job lives on the server, so a step that did finish just means the retry takes
+// the next texts in the queue.
+const isLostConnection = (err) => !err?.response && /network|failed to fetch|load failed|timeout/i.test(String(err?.message || ''));
+
 export async function polishCall(action, payload = {}) {
-  const response = await base44.functions.invoke('polishTranslation', {
+  const send = () => base44.functions.invoke('polishTranslation', {
     action,
     ...getNarratorAuthPayload(),
     ...payload,
   });
+  let response;
+  try {
+    response = await send();
+  } catch (err) {
+    if (action !== 'run' || !isLostConnection(err)) throw err;
+    await new Promise((r) => setTimeout(r, 5000));
+    try {
+      response = await send();
+    } catch (again) {
+      if (!isLostConnection(again)) throw again;
+      throw new Error('The connection to the server was lost. Everything finished so far is saved. Try again in a moment to carry on.');
+    }
+  }
   const data = response?.data || {};
   if (data.error) throw new Error(data.error);
   return data;
