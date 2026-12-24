@@ -210,6 +210,34 @@ function progressOf(clone: any, master: any, row: any) {
   return out;
 }
 
+// Which of a waypoint's texts an item is, in plain words.
+function textWhere(item: any) {
+  if (item?.kind === 'tour') return TOUR_LABELS[item.field] || item.field;
+  if (item?.kind === 'caption') return `photo caption ${Number(item.captionIndex) + 1}`;
+  if (item?.field === 'narration_script') return 'narration';
+  if (item?.field === 'description') return 'description';
+  return 'title';
+}
+
+// For each waypoint whose last polish was refused: what its texts need NOW — every protected
+// word the English has that the translation, as it stands, lacks (Enda, 2026-12-24). Read
+// live, so it updates as soon as the text is corrected and saved.
+async function addProtectedProblems(base44: any, clone: any, master: any, progress: any) {
+  const failed = new Map<string, any>((progress?.waypoints || []).filter((w: any) => w.failed).map((w: any) => [w.uid, w]));
+  if (failed.size === 0) return progress;
+  const words = await fetchTranslationProtectedWords(base44).catch(() => null);
+  if (!words || words.length === 0) return progress;
+  const unlocked = await loadUnlockedTerms(base44, clone.id).catch(() => new Set<string>());
+  for (const it of collectTexts(clone, master)) {
+    const entry = it.uid ? failed.get(it.uid) : null;
+    if (!entry) continue;
+    for (const v of violationsForText(it.source, it.current, words, unlocked)) {
+      (entry.problems ||= []).push({ where: textWhere(it), term: v.term, expected: v.expected, found: v.found });
+    }
+  }
+  return progress;
+}
+
 function titleFieldOf(walk: any) {
   return walk?.route_type === 'driving_audio_tour' ? 'segment_title' : 'name';
 }
@@ -1101,7 +1129,7 @@ export default async function(req) {
       }
       return Response.json({
         row,
-        progress: progressOf(clone, master, row),
+        progress: await addProtectedProblems(base44, clone, master, progressOf(clone, master, row)),
         settings: instruction.settings,
         model: instruction.model,
         instructionVersion: instruction.version,
@@ -1594,9 +1622,11 @@ export default async function(req) {
       outcome.done = outcome.done.filter((d: any) => {
         const missing = violationsForText(d.item.source, d.text, protectedWords, unlockedTerms);
         if (missing.length === 0) return true;
+        // Which word, in which text, and how often (Enda, 2026-12-24: "how many, and where").
+        const m = missing[0];
         protectedFailures.push({
           item: d.item,
-          reason: `the protected term “${missing[0].term}” is missing or changed`,
+          reason: `the protected term “${m.term}” is missing or changed (${textWhere(d.item)}: English ${m.expected}×, Claude ${m.found}×)`,
         });
         return false;
       });

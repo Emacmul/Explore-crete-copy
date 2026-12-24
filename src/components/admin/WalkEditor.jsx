@@ -374,7 +374,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // what the polish last wrote, the glossary and the review state. Loaded once per tour and
   // refreshed after every polish, review tick or unlock. A master tour has none, and asking
   // for one is pointless (the English original is never polished).
-  const { polishRow, polishProgress, refreshPolish, setStopReviewed } = useTourPolish(form);
+  const { polishRow, polishProgress, refreshPolish, setStopReviewed } = useTourPolish(form, dirty);
   const [interests, setInterests] = useState(DEFAULT_INTERESTS);
   const [editingInterests, setEditingInterests] = useState(false);
   const [newInterest, setNewInterest] = useState('');

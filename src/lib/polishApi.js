@@ -75,11 +75,23 @@ export function polishStopKey(wp, index) {
 
 // Why a waypoint was not polished, in plain words (Enda, 2026-12-24: "so I can see what's
 // wrong"). The server stores the reason with the waypoint; it was never shown.
+const times = (n) => (Number(n) === 1 ? 'once' : `${n} times`);
+
+// What a refused waypoint's text needs now (from the server's live check), in plain words.
+export function protectedProblemText(p, language) {
+  const lang = language || 'translation';
+  return `${p.where}: the English has “${p.term}” ${times(p.expected)}, the ${lang} text now has it ${p.found === 0 ? 'not at all' : times(p.found)}.`;
+}
+
 export function polishFailureText(reason) {
   const r = String(reason || '').trim();
   if (!r) return '';
   if (/protected term/i.test(r)) {
     const term = (r.match(/[“"]([^”"]+)[”"]/) || [])[1];
+    const d = r.match(/\(([^:()]+): English (\d+)×, Claude (\d+)×\)/);
+    if (term && d) {
+      return `In the ${d[1]}, the English has the protected word “${term}” ${times(d[2])}, Claude's version ${times(d[3])}. So Claude's version was not used.`;
+    }
     return term
       ? `Claude changed or left out the protected word “${term}”, so its version was not used.`
       : 'Claude changed or left out a protected word, so its version was not used.';

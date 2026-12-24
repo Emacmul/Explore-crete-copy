@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { polishCall } from '@/lib/polishApi';
 
 // The tour editor's one connection to the Claude polish record (2026-12-13).
@@ -7,7 +7,7 @@ import { polishCall } from '@/lib/polishApi';
 // one line to use it. It loads the clone's polish row (raw translation, what the polish
 // last wrote, the glossary, the review state) and exposes the two refreshes the review
 // screen needs: after a polish run, and after a stop is ticked Reviewed.
-export function useTourPolish(form) {
+export function useTourPolish(form, dirty = false) {
   const [polishRow, setPolishRow] = useState(null);
   // Where the polish really stands, counted from the tour's texts now (2026-12-24).
   const [polishProgress, setPolishProgress] = useState(null);
@@ -27,6 +27,15 @@ export function useTourPolish(form) {
     refreshPolish();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form?.id, form?.clone_of]);
+
+  // After every save the counts and the live protected-word check are read again, so a
+  // corrected text leaves the list straight away (2026-12-24).
+  const wasDirty = useRef(dirty);
+  useEffect(() => {
+    if (wasDirty.current && !dirty) refreshPolish();
+    wasDirty.current = dirty;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
 
   const setStopReviewed = async (uid, reviewed) => {
     try {

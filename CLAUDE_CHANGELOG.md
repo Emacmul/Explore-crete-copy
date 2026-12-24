@@ -85,6 +85,16 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — Polish refusals: which word, which text, how many times
+Enda: "how many, and where".
+- Refusal reason now records the text and counts: `… (narration: English 2×, Claude 0×)` (textWhere()).
+- 'state' adds `problems` to each refused waypoint: a LIVE protected-word check of the
+  translation as it is now (addProtectedProblems), e.g. narration needs “Θεσσαλονίκης” 2×, has 1×.
+  Clears by itself once the text is corrected and saved.
+- ClaudePolishBox shows both lines plus "Put the word in exactly as the English has it, save, then
+  polish again or tick Reviewed." useTourPolish re-reads the status after every save.
+- Tests: server t3.js 4/4 + t2.js 23/23; browser /tmp/p/t.py 30/30.
+
 ## 2026-12-24 — Polish: say WHY a waypoint was not polished; retry the first step
 Enda: WAR6b "done" but stayed on the list; WAR7b gave a bare "Network Error".
 - The reason a text was refused (stop.error) was saved but never shown. Now shown: under the
