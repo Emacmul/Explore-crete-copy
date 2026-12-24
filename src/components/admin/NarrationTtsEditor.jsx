@@ -288,6 +288,9 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
   const [selectedVoice, setSelectedVoice] = useState('NEUTRAL');
   const [selectedLanguage, setSelectedLanguage] = useState(fixedLanguage || 'English');
   const [error, setError] = useState('');
+  // (2026-12-24) Shown after a text edit was saved while this waypoint's audio is still
+  // locked (not polished yet): the words are saved, the audio comes later.
+  const [textOnlyNotice, setTextOnlyNotice] = useState('');
   // Per Enda (2026-09-20): when Parse & Generate could not make the audio for some parts of the
   // script (timeout etc.), the old red message said "Segment 12 failed" (a meaningless internal
   // number) and Build & Play could still be pressed. Now the failed parts are remembered here
@@ -710,8 +713,11 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     if (isNarrator && hasWordingChange(currentSegs, currentText)) {
       throw new Error(WORDING_CHANGE_ERROR);
     }
-    const googleKey = await ensureGoogleKey();
-    if (!googleKey) {
+    // (Enda, 2026-12-24: edits "not saved") While the audio is locked, a text edit is
+    // saved as text only — it used to stop at the audio step, and the words were lost.
+    const textOnly = !!audioLocked;
+    const googleKey = textOnly ? null : await ensureGoogleKey();
+    if (!textOnly && !googleKey) {
       throw new Error('No Google TTS API key found for your account yet. Add your own key via "API Keys" in the header.');
     }
 
@@ -736,7 +742,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     const languageCode = LANG_TO_CODE[selectedLanguage] || 'en-US';
     const newAudios = {};
     for (const seg of freshSegs) {
-      if (seg.type !== 'text') continue;
+      if (seg.type !== 'text' || textOnly) continue;
       const response = await withTimeout(
         base44.functions.invoke('generateTts', {
           text: seg.content,
@@ -815,6 +821,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     try {
       await commitSubsectionEdit(si);
       setEditedSinceLastListen(true);
+      setTextOnlyNotice(audioLocked ? 'Your text is saved. Its audio is made after this waypoint has been polished (step 1).' : '');
     } catch (err) {
       setError(`Could not save this part: ${getFnErrorMessage(err)}`);
     }
@@ -894,10 +901,22 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
       setEditingSegmentId(null);
       return;
     }
-    const googleKey = await ensureGoogleKey();
-    if (!googleKey) {
-      setError('No Google TTS API key found for your account yet. Add your own key via "API Keys" in the header.');
-      return;
+    // (Enda, 2026-12-24: "Save this line" did nothing) While this waypoint's audio is
+    // locked, the line is saved as text only. Before, the audio check threw here, outside
+    // any error handling: nothing was shown and the edit was silently thrown away.
+    const textOnly = !!audioLocked;
+    let googleKey = null;
+    if (!textOnly) {
+      try {
+        googleKey = await ensureGoogleKey();
+      } catch (err) {
+        setError(`Could not save this line: ${getFnErrorMessage(err)}`);
+        return;
+      }
+      if (!googleKey) {
+        setError('No Google TTS API key found for your account yet. Add your own key via "API Keys" in the header.');
+        return;
+      }
     }
 
     const freshPieces = parseScript(newText);
@@ -926,7 +945,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
       const languageCode = LANG_TO_CODE[selectedLanguage] || 'en-US';
       const newAudios = {};
       for (const seg of freshSegs) {
-        if (seg.type !== 'text') continue;
+        if (seg.type !== 'text' || textOnly) continue;
         const response = await withTimeout(
           base44.functions.invoke('generateTts', {
             text: seg.content,
@@ -1004,6 +1023,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
       // real server save now instead of leaving this edit sitting only in the
       // parent's in-memory form until Save Route happens to get clicked.
       onAutoSave?.();
+      setTextOnlyNotice(textOnly ? 'Your text is saved. Its audio is made after this waypoint has been polished (step 1).' : '');
     } catch (err) {
       setError(`Could not save this line: ${getFnErrorMessage(err)}`);
     }
@@ -1959,6 +1979,11 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
         <p role="status" className="text-sm text-muted-foreground">
           Connection interrupted. Retrying automatically until the audio is uploaded — keep this editor open.
         </p>
+      )}
+      {textOnlyNotice && !error && (
+        <div className="text-amber-200 text-sm bg-amber-900/20 border border-amber-700/50 rounded-lg px-3 py-2">
+          {textOnlyNotice}
+        </div>
       )}
       {error && (
         <div ref={errorRef} className="text-red-400 text-sm bg-red-900/30 border border-red-700/50 rounded-lg px-3 py-2">

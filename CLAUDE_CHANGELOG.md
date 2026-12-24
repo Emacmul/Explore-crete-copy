@@ -85,6 +85,17 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-24 — "Save this line" lost the edit silently
+Enda: edited a line in WAR1a-PS (Dutch); neither "Save this line" nor "Save Route" kept it.
+- Cause (reproduced in the browser with the old file): commitSegmentEdit asked for the Google key
+  (ensureGoogleKey) OUTSIDE its try/catch. When that step refused — the waypoint's audio is
+  locked, or the key reload failed — the save stopped with no message, and the new words never
+  reached the form, so Save Route had nothing to save either.
+- Fix (NarrationTtsEditor): while the waypoint's audio is locked, "Save this line" and "Save This
+  Part" save the TEXT only (no audio made) and say so: "Your text is saved. Its audio is made after
+  this waypoint has been polished (step 1)." Any other failure of that step is now shown.
+- Tests: /tmp/p/l.py 8/8 (old file: 3 fails, same symptom as Enda's).
+
 ## 2026-12-24 — Waypoint by waypoint: polish → edit → audio; Word round trip gone
 Enda: polish, text work and audio all per waypoint; narrator can't move on until a waypoint is
 done; polish required (no skip); edit in the app; no Word; no automatic whole-tour polish.
