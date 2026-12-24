@@ -73,6 +73,7 @@ const TOUR_FIELDS = [
   'speed_hint_text',
 ];
 
+
 const TOUR_LABELS: Record<string, string> = {
   name: 'Tour name',
   description: 'Tour description',
