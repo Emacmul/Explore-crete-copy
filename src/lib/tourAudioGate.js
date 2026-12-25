@@ -1,4 +1,5 @@
-// --- The audio gate (Enda, 2026-12-12) --------------------------------------------
+// --- The audio gate (Enda, 2026-12-12) — HISTORY: replaced on 2026-12-24 by the per-waypoint
+// polish-first rule further down; this first part describes the old Word-import rule. ---
 // A WalkAbout (WBT) or DriveAbout (DDV) gets its narration audio ONLY after an edited
 // text file has been imported for that tour: the texts are exported, corrected in Word,
 // imported back, and only then is the audio made from those final words. Nothing about
@@ -9,7 +10,6 @@
 // The flag itself is computed server-side by getWalksForBackend (`has_text_import`) so
 // both the Admin Panel and Narr Studio see the same answer without an extra call, and
 // it rides along on the tour record / editor form.
-import { isRtlLanguage } from '@/lib/textDirection';
 import { polishStopKey } from '@/lib/polishApi';
 
 // --- (2026-12-24) Waypoint by waypoint ----------------------------------------------
@@ -35,8 +35,8 @@ const CHECK_FAILED_MESSAGE = 'Could not check whether this has been polished. Re
 // Does the polish-first rule apply to this tour at all?
 export function isAudioGatedTour(walk) {
   if (!walk) return false;
-  // Hebrew and Arabic keep the system they already had (Enda, 2026-12-12).
-  if (isRtlLanguage(walk.target_language)) return false;
+  // Hebrew and Arabic follow the same polish-first rule as every other language (Enda,
+  // 2026-12-25: "force the Polish first" — they had kept their own system since 2026-12-12).
   if (walk.tour_category !== 'WBT' && walk.tour_category !== 'DDV') return false;
   if (!walk.clone_of) return false; // an English master is never locked
   // A clone whose texts were settled by a Word import under the old rule keeps its audio.

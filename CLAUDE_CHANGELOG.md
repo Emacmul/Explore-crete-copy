@@ -85,6 +85,16 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-25 — Hebrew and Arabic: polish first, like every other language
+Enda: "force the Polish first. We can always undo it."
+- tourAudioGate.isAudioGatedTour no longer exempts RTL languages (exempt since 2026-12-12).
+  A Hebrew/Arabic WalkAbout/DriveAbout translation's waypoint audio now waits for that waypoint's
+  polish, exactly as for LTR. Waypoints that already have audio stay done. To undo: put back the
+  isRtlLanguage(walk.target_language) line in isAudioGatedTour.
+- Checked today for RTL (Hebrew test tour): Editra box/step, chime marker (not spoken, real sound,
+  Editra cannot drop it), Hebrew download names, polish server-side — same as LTR.
+- Tests: /tmp/p/r.py 6/6, r2.py 3/3, /tmp/q/t5.js 3/3; main suite 38/38.
+
 ## 2026-12-25 — GPS chime: a soft sound instead of words when GPS is lost
 Enda: when GPS is lost and a stop's audio ends, the listener must tap Play but nothing told
 them. Spoken warnings "broke the spell" (2026-12-15), so: one soft sound, explained in the intro.
