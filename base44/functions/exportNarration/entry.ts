@@ -49,6 +49,7 @@ const LANGUAGE_CODES: Record<string, string> = {
   Slovenian: 'SL',
 };
 
+
 // Each stored segment, then its pause on its own line, then the next segment.
 function toDownloadText(script: string, breakFormat: string): string {
   const text = String(script || '');
