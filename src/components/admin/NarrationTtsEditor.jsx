@@ -1609,10 +1609,23 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     wasVisibleRef.current = visible;
   }, [visible]);
 
+  // Both downloads are named after the waypoint's location title (Enda, 2026-12-25), e.g.
+  // "WAR1a-PS De parkeerplaats.docx" and "… .wav" — they used to be "narration_script" and
+  // "narration_audio" for every waypoint. Characters Windows does not allow in a file name
+  // are left out; letters of any language, accents included, stay.
+  const downloadBaseName = (() => {
+    const clean = String(waypointSegmentTitle || '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[. ]+$/, '');
+    return clean || 'narration';
+  })();
+
   const handleDownload = async () => {
     // Download the full edited script as .docx (break tags preserved)
     if (script) {
-      downloadScriptAsDocx(script, 'narration_script.docx');
+      downloadScriptAsDocx(script, `${downloadBaseName}.docx`);
     }
 
     // Download the full combined audio, keeping whatever extension it was actually
@@ -1623,7 +1636,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
     if (audioUrl) {
       const extMatch = audioUrl.match(/\.([a-z0-9]+)(?:\?|#|$)/i);
       const ext = extMatch ? extMatch[1] : 'mp3';
-      const downloadName = `narration_audio.${ext}`;
+      const downloadName = `${downloadBaseName}.${ext}`;
       try {
         const response = await fetch(audioUrl);
         const blob = await response.blob();

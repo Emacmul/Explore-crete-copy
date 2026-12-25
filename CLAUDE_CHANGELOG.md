@@ -85,6 +85,13 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-25 — Narration "Download": files named after the location title
+Enda: both files were "narration_script.docx" / "narration_audio.wav" for every waypoint.
+- NarrationTtsEditor handleDownload names both after the waypoint's location title
+  (segment_title), e.g. "WAR1a-PS De parkeerplaats.docx" and "….wav". Characters Windows does not
+  allow ( \ / : * ? " < > | ) are dropped; letters of any language stay. No title → "narration".
+- Tests: browser download names 3/3 (/tmp/p/dl.py).
+
 ## 2026-12-24 — The polish is called "Editra"; no Claude/Anthropic/AI on any screen
 Enda: some narrators (and maybe admins later) are very anti-AI. "Change it everywhere."
 - Every on-screen "Claude polish" / "Claude …" is now "Editra"; "Polish Settings" is "Editra
