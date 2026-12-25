@@ -44,7 +44,7 @@ For each text you get the English original and a raw translation. Return an impr
 - Place names and site names as written in the English (for example Agios Konstantinos, Profitis Ilias, Agia Paraskevi). Translate only the generic part, e.g. "Petres Gorge" → the [LANGUAGE] word for gorge + Petres.
 - App button names, which stay in English: "Stay Safe Offline".
 - Brand names: Magical Crete, Explore Crete.
-- Tags in narration scripts, such as <break time="1s"/>. Keep them exactly, in the same places.
+- Tags in narration scripts, such as <break time="1s"/> and <chime />. Keep them exactly, in the same places.
 - The emergency number 112.
 
 6.3a PRESERVATION OF ORIGINAL-LANGUAGE TERMINOLOGY – VERY IMPORTANT

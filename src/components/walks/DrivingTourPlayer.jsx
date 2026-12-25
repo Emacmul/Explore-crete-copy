@@ -19,6 +19,11 @@ import * as speedHint from '@/lib/speedHint';
 import { createWalkingGuard } from '@/lib/walkingGuard';
 import { startTestLogUpload } from '@/lib/tourLogUpload';
 import TourDebugLog from './TourDebugLog';
+import { CHIME_URL } from '@/lib/ttsParser';
+
+// How long without a usable GPS position, at the end of a stop's audio, before the GPS
+// chime plays (Enda, 2026-12-25) — the same 10 seconds the GPS-silence log uses.
+const GPS_CHIME_SILENCE_MS = 10000;
 import DrivingPlayerStatusCards from './DrivingPlayerStatusCards';
 import DrivingPlayerMapModal from './DrivingPlayerMapModal';
 import InAppCamera from './InAppCamera';
@@ -112,6 +117,16 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // Logs one "no GPS activity" note per silent spell (see the silence watchdog) instead of
   // every 5 seconds. Reset whenever GPS speaks again (any fix or error callback).
   const gpsSilenceLoggedRef = useRef(false);
+  // The GPS chime (Enda, 2026-12-25). When a stop's audio ends and GPS has given no usable
+  // position for GPS_CHIME_SILENCE_MS, one soft chime plays and the next stop's Play button
+  // pulses: the listener knows to tap Play themselves. Once per GPS loss — it can only come
+  // again after a usable fix has arrived and GPS has been lost again. Nothing is spoken (the
+  // spoken GPS warnings "broke the spell", 2026-12-15); the tour's introduction explains it.
+  const lastGoodFixAtRef = useRef(0);
+  const chimedThisLossRef = useRef(false);
+  const chimeUrlRef = useRef(null); // the sound, loaded at Start so it plays offline too
+  const maybeChimeRef = useRef(null);
+  const [chimePulse, setChimePulse] = useState(false);
   const gpsErrorStreakRef = useRef(0);
   const gpsAccuracyStreakRef = useRef(0);
   // Set true the first time THIS device reports a real (finite) accuracy value this page
@@ -539,6 +554,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     // here and this is a complete no-op for them, unchanged from before.
     const { wp, wpKey, onFinished, startAtSec } = next;
     currentlyPlayingWpRef.current = wp;
+    setChimePulse(false); // a stop is playing again: nothing to tap
 
     const player = audioService.createPlayer(wp.audio_clip_url);
     playerRef.current = player;
@@ -610,6 +626,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
         setAudioPausedMidClip(false);
       }
       playNextQueuedAudio();
+      maybeChimeRef.current?.();
     });
 
     player.play().then(() => {
@@ -785,6 +802,17 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
       return;
     }
     setStartError(null);
+    // GPS chime: a fresh start gives GPS its 10 seconds, and loads the sound now, while
+    // there is still a connection.
+    lastGoodFixAtRef.current = Date.now();
+    chimedThisLossRef.current = false;
+    setChimePulse(false);
+    if (!manualOnlyTour && !chimeUrlRef.current) {
+      fetch(CHIME_URL)
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => { if (b) chimeUrlRef.current = URL.createObjectURL(b); })
+        .catch(() => { /* played from the address instead, if it can be reached */ });
+    }
 
     tourLogService.startSession(walk.id, walk.name);
     triggeredRef.current = new Set(seedKeys || []);
@@ -839,6 +867,8 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
         const accuracyOk = isFixUsable(accuracy, GPS_ACCURACY_HARD_CAP_M);
         if (accuracyOk) {
           gpsAccuracyStreakRef.current = 0;
+          lastGoodFixAtRef.current = Date.now();
+          chimedThisLossRef.current = false; // GPS is back: a later loss may chime again
         } else {
           gpsAccuracyStreakRef.current += 1;
         }
@@ -1055,6 +1085,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   };
 
   const handleStop = () => {
+    setChimePulse(false);
     if (watchIdRef.current !== null) {
       gpsService.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
@@ -1360,6 +1391,28 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
     && !waypoint1AudioFinished;
   const nextStopActive = status === 'running' && !!nextStop && !isWaitingOnWaypoint1Audio;
 
+  // GPS chime — see lastGoodFixAtRef above. Refreshed every render, so the check below
+  // always sees the tour as it is now; called once a stop's audio has ended.
+  maybeChimeRef.current = () => {
+    if (manualOnlyTour || statusRef.current !== 'running' || offRoute) return;
+    if (audioQueueRef.current.length > 0 || currentlyPlayingWpRef.current) return;
+    if (chimedThisLossRef.current) return;
+    const silentMs = Date.now() - lastGoodFixAtRef.current;
+    if (silentMs < GPS_CHIME_SILENCE_MS) return;
+    const pending = triggerWaypoints.find((wp) => wp.audio_clip_url && !triggeredRef.current.has(wpKeyFor(wp)));
+    if (!pending) return;
+    chimedThisLossRef.current = true;
+    setChimePulse(true);
+    tourLogService.logNote(`No usable GPS for ${Math.round(silentMs / 1000)}s at the end of a stop - GPS chime played, Play button pulsing`);
+    try {
+      const chime = audioService.createPlayer(chimeUrlRef.current || CHIME_URL);
+      chime.getElement().addEventListener('ended', () => chime.destroy(), { once: true });
+      chime.play().catch(() => chime.destroy());
+    } catch {
+      // A chime that cannot play must never disturb the tour.
+    }
+  };
+
   return (
     <div ref={playerRootRef} className="bg-slate-800 rounded-xl border border-slate-600 overflow-hidden">
       {/* Status bar + status/warning cards — extracted to DrivingPlayerStatusCards.jsx
@@ -1383,6 +1436,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
         savedOffline={savedOffline}
         nextStopActive={nextStopActive}
         nextStop={nextStop}
+        chimePulse={chimePulse}
         playTriggerAudio={playTriggerAudio}
       />
 
@@ -1547,6 +1601,14 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
               <Camera className="w-5 h-5 shrink-0" /> {t('player.camera')}
             </Button>
           </div>
+        )}
+        {/* The GPS chime, explained before the tour starts (Enda, 2026-12-25) — for anyone
+            who skips or forgets the introduction. Not shown for an indoor (manual-only) tour,
+            which never uses GPS. */}
+        {status === 'idle' && !tourComplete && !manualOnlyTour && (
+          <p className="text-xs text-slate-300 bg-slate-700/40 border border-slate-600 rounded-lg px-3 py-2 mb-2">
+            🔔 {t('player.chimeHint')}
+          </p>
         )}
         <div className="flex items-center gap-2">
           {status === 'idle' && !tourComplete && (

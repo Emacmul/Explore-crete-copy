@@ -1,3 +1,4 @@
+import { CHIME_URL } from './ttsParser';
 /**
  * Builds the "combined" narration audio — and, critically, PREVIEWS it — by stitching
  * together the already-generated per-segment TTS clips with EXACT silence for every
@@ -149,7 +150,19 @@ function findSoundBounds(buffer, thresholdDb = SILENCE_THRESHOLD_DB) {
 // lost, nothing else about the pass reset.
 async function decodeAndBoundSegments(segments, segmentAudioUrls, audioCtx, { onRegenerateAudio } = {}) {
   const decoded = {};
+  // The GPS chime (2026-12-25) is the same short sound file for every chime marker; it is
+  // played whole, never trimmed like a spoken clip.
+  let chimeBuffer = null;
   for (const seg of segments) {
+    if (seg.type === 'chime') {
+      if (!chimeBuffer) {
+        const res = await fetchWithTimeout(CHIME_URL);
+        if (!res.ok) throw new Error('The GPS chime sound could not be loaded (a connection hiccup) — nothing has been lost. Click "Build & Play" to try again.');
+        chimeBuffer = await audioCtx.decodeAudioData(await res.arrayBuffer());
+      }
+      decoded[seg.id] = chimeBuffer;
+      continue;
+    }
     if (seg.type !== 'text') continue;
     let url = segmentAudioUrls[seg.id];
     if (!url && onRegenerateAudio) {
@@ -180,8 +193,9 @@ async function decodeAndBoundSegments(segments, segmentAudioUrls, audioCtx, { on
   }
 
   const bounds = {};
+  const chimeIds = new Set(segments.filter((x) => x.type === 'chime').map((x) => String(x.id)));
   for (const [id, buf] of Object.entries(decoded)) {
-    bounds[id] = findSoundBounds(buf);
+    bounds[id] = chimeIds.has(String(id)) ? { start: 0, end: buf.length } : findSoundBounds(buf);
   }
 
   return { decoded, bounds };
@@ -195,7 +209,7 @@ function buildSchedule(segments, decoded, bounds) {
   const items = [];
   let cursor = 0;
   for (const seg of segments) {
-    if (seg.type === 'text') {
+    if (seg.type === 'text' || seg.type === 'chime') {
       const buf = decoded[seg.id];
       const b = bounds[seg.id];
       if (!buf || !b) continue;

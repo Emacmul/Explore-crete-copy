@@ -15,7 +15,7 @@ export default function DrivingPlayerStatusCards({
   gpsIssueActive, gpsIssue, gpsIssueTitle, offRouteActive,
   currentPos, gpsAccuracy, lastTriggered,
   showResumeCard, resumeWp, resumeError, handleResumeNarration, canStart, savedOffline,
-  nextStopActive, nextStop, playTriggerAudio,
+  nextStopActive, nextStop, playTriggerAudio, chimePulse = false,
 }) {
   return (
     <>
@@ -106,7 +106,9 @@ export default function DrivingPlayerStatusCards({
             // Per Enda (2026-10-21): the "Next stop" Play button must be visible at a
             // glance while driving, not a faint outline a driver has to hunt for. Same
             // solid high-contrast bold treatment as the Start/Pause/Stop controls.
-            className="shrink-0 gap-1.5 bg-green-500 hover:bg-green-600 text-white font-bold text-sm px-4 h-10 shadow-lg shadow-green-900/40"
+            // Pulses after the GPS chime (2026-12-25): GPS is lost, so this is the button to
+            // tap at the next stop. Stops pulsing once a stop plays again.
+            className={`shrink-0 gap-1.5 bg-green-500 hover:bg-green-600 text-white font-bold text-sm px-4 h-10 shadow-lg shadow-green-900/40 ${chimePulse ? 'animate-pulse ring-4 ring-green-300/70' : ''}`}
           >
             <Play className="w-4 h-4" /> {t('detail.playStop')}
           </Button>

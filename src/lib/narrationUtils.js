@@ -29,6 +29,8 @@ const BREAK_STRENGTH_MS = {
 export function parseSSMLBreaks(script) {
   if (!script) return 0;
   let totalMs = 0;
+  // Each GPS chime (2026-12-25) adds the length of the sound, about 1.4 seconds.
+  totalMs += (script.match(/<chime\b[^>]*>/gi) || []).length * 1400;
   const breakRegex = /<break\b[^>]*\/?>/gi;
   const matches = script.match(breakRegex) || [];
   for (const tag of matches) {

@@ -811,7 +811,12 @@ export default function WaypointPaceEditor({ waypoint, fixedLanguage, onSave, on
       {segments && segments.length > 0 && (
         <div className="space-y-2">
           {segments.map((seg) => (
-            seg.type === 'text' ? (
+            seg.type === 'chime' ? (
+              // The GPS chime marker (2026-12-25) — nothing to adjust here.
+              <div key={seg.id} className="bg-slate-800 rounded-lg border border-sky-700/60 p-2.5 text-xs text-slate-300">
+                🔔 GPS chime
+              </div>
+            ) : seg.type === 'text' ? (
               <div key={seg.id} className="space-y-1">
                 <div className="flex justify-end">
                   <button

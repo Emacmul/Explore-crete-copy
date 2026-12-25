@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { base44 } from '@/api/base44Client';
 import { LANGUAGES } from '@/lib/languages';
-import { parseScript, rebuildScript, countCharacters, countBreaks } from '@/lib/ttsParser';
+import { parseScript, rebuildScript, countCharacters, countBreaks, CHIME_TAG, CHIME_URL } from '@/lib/ttsParser';
 import TtsSegmentCard from './TtsSegmentCard';
 import AudioLockedNotice from './AudioLockedNotice';
 import { AUDIO_LOCK_MESSAGE } from '@/lib/tourAudioGate';
@@ -17,7 +17,7 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 import { isRtlLanguage } from '@/lib/textDirection';
 import PronunciationCheckPanel from './PronunciationCheckPanel';
 import AudioPlayer from '@/components/ui/AudioPlayer';
-import { Loader2, Sparkles, Pause, Play, Download, Braces, FileText, Square, CheckCircle2, Gauge, RefreshCw } from 'lucide-react';
+import { Loader2, Sparkles, Pause, Play, Download, Braces, FileText, Square, CheckCircle2, Gauge, RefreshCw, Bell } from 'lucide-react';
 import { downloadScriptAsDocx } from '@/lib/docxExporter';
 import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
 import { getFnErrorMessage, withTimeout } from '@/lib/utils';
@@ -1874,6 +1874,25 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
                 <Pause className="w-3 h-3" /> {s}s
               </Button>
             ))}
+            {/* The GPS chime (Enda, 2026-12-25): the sound the player makes when GPS is lost.
+                Put in the introduction so listeners know what it means; the marker becomes
+                the real sound when this waypoint's audio is made. */}
+            <span className="text-xs text-slate-600 mx-1">|</span>
+            <Button type="button" size="sm" variant="ghost"
+              onClick={() => insertBreakTag(` ${CHIME_TAG} `)}
+              disabled={topScriptLocked}
+              title="Put the GPS chime sound here"
+              className="text-sky-300 hover:text-sky-100 h-7 px-2 text-xs gap-1">
+              <Bell className="w-3 h-3" /> Insert chime
+            </Button>
+            <a
+              href={CHIME_URL}
+              download="GPS chime.wav"
+              title="Download the chime, to put it into your own recordings"
+              className="text-slate-400 hover:text-slate-200 h-7 px-2 text-xs inline-flex items-center gap-1"
+            >
+              <Download className="w-3 h-3" /> Download chime
+            </a>
           </div>
 
           {/* Editable script textarea — same pastel yellow as every duplicate copy further

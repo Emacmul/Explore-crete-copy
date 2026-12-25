@@ -20,7 +20,7 @@ import { wrapClientWithRetry } from '../../shared/withEntityRetry.ts';
 // Admin-only, and only for a published translation: the button is the caller, but the rule
 // is enforced here so a direct call can't pull an unapproved tour's narration out.
 
-const BREAK_TAG_RE = /<break\b[^>]*\/?>/gi;
+const BREAK_TAG_RE = /<break\b[^>]*\/?>|<chime\b[^>]*>(?:\s*<\/chime>)?/gi;
 const DEFAULT_BREAK_FORMAT = '<break time="1s"/>';
 
 const LANGUAGE_CODES: Record<string, string> = {
@@ -58,7 +58,9 @@ function toDownloadText(script: string, breakFormat: string): string {
   for (const match of text.matchAll(BREAK_TAG_RE)) {
     const before = text.slice(last, match.index).trim();
     if (before) parts.push(before);
-    parts.push(breakFormat);
+    // The GPS chime (2026-12-25) is written as [CHIME]: drop the "Download chime" sound in
+    // there when putting the recording together.
+    parts.push(/^<chime/i.test(match[0]) ? '[CHIME]' : breakFormat);
     last = (match.index || 0) + match[0].length;
   }
   const tail = text.slice(last).trim();

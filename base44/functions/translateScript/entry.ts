@@ -473,14 +473,14 @@ ${JSON.stringify(payload)}`,
             messages: [
               {
                 role: 'system',
-                content: `You are a professional translator for the audio narration scripts of a self-guided tour app. You always preserve SSML <break> tags exactly as written, you always leave any inline word or name already written in a non-English script (Greek, Cyrillic, Turkish, Italian, Arabic) completely untouched, in its original script and spelling, and you always copy any xxbrandphraseNxx, xxtitlephraseNxx or xxpronwordNxx marker token through completely unchanged. You always address the listener with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").`,
+                content: `You are a professional translator for the audio narration scripts of a self-guided tour app. You always preserve SSML <break> tags and <chime /> tags exactly as written, you always leave any inline word or name already written in a non-English script (Greek, Cyrillic, Turkish, Italian, Arabic) completely untouched, in its original script and spelling, and you always copy any xxbrandphraseNxx, xxtitlephraseNxx or xxpronwordNxx marker token through completely unchanged. You always address the listener with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").`,
               },
               {
                 role: 'user',
                 content: `Translate each narration script in this JSON array into ${target_language}.
 
 CRITICAL RULES:
-1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration. Do not modify, move, translate, or remove them.
+1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration — and every <chime /> tag. Do not modify, move, translate, or remove them.
 2. Copy every individual word or name already written in a script other than English (Greek, Cyrillic, Turkish, Italian, Arabic) through completely unchanged — same characters, same script, same spelling, in the same place in the sentence. Never translate or transliterate them.
 3. Translate only the spoken text around those words and between the break tags.
 4. Keep it natural and conversational, suitable for spoken audio, and always address the listener with the informal "you".
@@ -687,7 +687,7 @@ ${promptText}`
       : `Translate the following narration script into ${target_language}.
 
 CRITICAL RULES:
-1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration. Do not modify, move, translate, or remove them.
+1. Preserve ALL <break> tags EXACTLY as they are — same tag, same duration — and every <chime /> tag. Do not modify, move, translate, or remove them.
 2. The script may contain a handful of individual words or names written in a script OTHER than English — Greek letters, Cyrillic, Turkish, Italian, or Arabic — sitting inline among the otherwise-English sentence, for example a place or person's name. These are deliberately written in their original language and script so a pronunciation dictionary can recognise them later; that only works if the EXACT original spelling survives. Copy every one of these words through completely unchanged — same characters, same script, same spelling, in the same place in the sentence. NEVER translate them, NEVER transliterate them into ${target_language}'s script or into English, and NEVER replace them with a translated or "corrected" version, even where you recognise what the word means or the target language could plausibly use its own name for it. This rule applies even when ${target_language} itself uses that same script — still copy the word exactly as given rather than retyping it.
 3. Only translate the spoken narration text around those preserved words and between the break tags.
 4. Keep the translation natural and conversational, suitable for spoken audio narration, and always address the listener with the informal "you" — German "du", Dutch "je", French "tu", Spanish "tú", Italian "tu", and so on — never the formal form ("Sie", "u", "vous", "usted", "Lei").
@@ -713,7 +713,7 @@ ${promptText}`;
             ? `You are a professional translator producing short, natural tour titles for an audio tour app. You always return a fitting, idiomatic title in the target language rather than a stiff literal translation${markersPresent ? ', and you always copy any xxbrandphraseNxx marker token through completely unchanged' : ''}.`
             : field
             ? `You are a professional translator producing clear, natural customer-facing app copy for a tour company. You always return natural, idiomatic text in the target language rather than a stiff literal translation, and you always preserve paragraph breaks${markersPresent ? ', and you always copy any xxbrandphraseNxx marker token through completely unchanged' : ''}.`
-            : 'You are a professional translator for audio narration scripts. You always preserve SSML <break> tags exactly as written, you always leave any inline word or name already written in a non-English script (Greek, Cyrillic, Turkish, Italian, Arabic) completely untouched, in its original script and spelling, rather than translating or transliterating it — those words drive a pronunciation dictionary that only matches an exact original spelling — and you always copy any xxbrandphraseNxx or xxtitlephraseNxx marker token through completely unchanged.',
+            : 'You are a professional translator for audio narration scripts. You always preserve SSML <break> tags and <chime /> tags exactly as written, you always leave any inline word or name already written in a non-English script (Greek, Cyrillic, Turkish, Italian, Arabic) completely untouched, in its original script and spelling, rather than translating or transliterating it — those words drive a pronunciation dictionary that only matches an exact original spelling — and you always copy any xxbrandphraseNxx or xxtitlephraseNxx marker token through completely unchanged.',
         },
         { role: 'user', content: prompt },
       ],

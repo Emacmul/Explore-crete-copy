@@ -16,6 +16,9 @@ import { resolveActor } from '../../shared/backendActor.ts';
 // Splitting on that exact tag pattern and escaping only the text between the tags keeps
 // both things true at once.
 function escapeSsmlText(text: string): string {
+  // A GPS chime marker is never spoken (2026-12-25): the app puts the real sound in its
+  // place. Should one ever reach this far, it is dropped rather than read out.
+  text = String(text || '').replace(/<chime\b[^>]*>(?:\s*<\/chime>)?|<\/chime>/gi, ' ');
   const breakTagRegex = /<break\s+time="[\d.]+s"\s*\/>/gi;
   const tags = text.match(breakTagRegex) || [];
   const parts = text.split(breakTagRegex);

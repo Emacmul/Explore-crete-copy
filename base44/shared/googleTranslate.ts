@@ -34,7 +34,10 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, '’')
-    .replace(/&apos;/g, '’');
+    .replace(/&apos;/g, '’')
+    // The GPS chime marker (2026-12-25): HTML mode may hand it back as <chime></chime>.
+    .replace(/<chime\b[^>]*>(?:\s*<\/chime>)?/gi, '<chime />')
+    .replace(/<\/chime>/gi, '');
 }
 
 async function translateBatch(texts: string[], targetLangCode: string, apiKey: string, format: 'text' | 'html'): Promise<GoogleTranslateResult> {

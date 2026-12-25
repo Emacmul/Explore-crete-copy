@@ -85,6 +85,26 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-25 — GPS chime: a soft sound instead of words when GPS is lost
+Enda: when GPS is lost and a stop's audio ends, the listener must tap Play but nothing told
+them. Spoken warnings "broke the spell" (2026-12-15), so: one soft sound, explained in the intro.
+- public/sounds/gps-chime.wav ("Chime A", two soft notes down, ~1.4 s).
+- DrivingTourPlayer: when a stop's audio ends with nothing queued, a stop still to come, and no
+  usable GPS fix (isFixUsable, hard cap) for 10 s → the chime plays once and the Next-stop Play
+  button pulses (DrivingPlayerStatusCards chimePulse). Once per GPS loss: re-armed only by a
+  usable fix. Pulse ends when a stop plays or the tour stops. Not for manual-only tours or while
+  off-route. Sound loaded at Start (blob) so it plays offline. Logged in the tour debug log.
+- Start screen line (player.chimeHint, English; other languages via UI Translations).
+- Script marker <chime /> (ttsParser CHIME_TAG): "Insert chime" + "Download chime" in the narration
+  editor; chime card (TtsSegmentCard, WaypointPaceEditor); audioCombiner puts the real sound in
+  (whole, not trimmed) when the waypoint audio is built; never sent to speech (generateTts strips
+  it); narration download writes [CHIME] (exportNarration); length estimate +1.4 s.
+- Translations keep it (translateScript rules; googleTranslate normalises <chime></chime>).
+  Editra must keep it (requiredPieces); if still lost after the retry, the polish of that text is
+  refused ("Editra left out the GPS chime") so the earlier text, with the chime, stays.
+- Tests: player 11/11 (/tmp/p/tp.py, fake GPS), built audio with chime 2.4 s = 0.5+1.4+0.5,
+  editor 6/6 (/tmp/p/ed.py), polish 3/3 (/tmp/q/t4.js), text download, earlier suites green.
+
 ## 2026-12-25 — Narration "Download": files named after the location title
 Enda: both files were "narration_script.docx" / "narration_audio.wav" for every waypoint.
 - NarrationTtsEditor handleDownload names both after the waypoint's location title

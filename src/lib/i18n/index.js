@@ -336,6 +336,7 @@ export const translations = {
     'player.continueTourNote': "You were part-way through this tour. Continue without replaying the stops you have already heard.",
     'player.restartFromHere': "Restart tour from here",
     'player.nextStopLabel': "Next stop",
+    'player.chimeHint': "Hear a soft chime during the tour? Your phone has lost GPS for a moment. Tap Play when you reach the next stop.",
     'player.gpsIssueTitle': "GPS signal lost",
     // Per Enda: WalkAbouts already share this exact player/wording with Driving Tours
     // (both use route_type 'driving_audio_tour' — see DrivingTourPlayer.jsx), so "pull

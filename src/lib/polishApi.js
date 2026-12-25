@@ -97,6 +97,7 @@ export function polishFailureText(reason) {
       : 'Editra changed or left out a protected word, so its version was not used.';
   }
   if (/empty or incomplete/i.test(r)) return 'Editra sent back an empty or cut-off text, so it was not used.';
+  if (/chime marker/i.test(r)) return 'Editra left out the GPS chime, so its version was not used. Click to try again.';
   // Old saved reasons can still name the service; it is never shown by name (2026-12-24).
   return `The polish step failed: ${r.replace(/Claude|Anthropic/g, 'Editra')}`;
 }

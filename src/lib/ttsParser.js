@@ -2,8 +2,29 @@
  * Parses a narration script containing <break> tags into ordered segments.
  * Supports: <break time="2s"/>, <break 2s>, <break time="500ms"/>, <break strength="medium"/>
  */
+// The GPS chime (Enda, 2026-12-25): the same soft sound the tour player makes when GPS is
+// lost at the end of a stop. Written <chime /> in a script, it becomes the sound itself in
+// the waypoint's audio, so the introduction can say "when you hear <chime />, tap Play".
+export const CHIME_URL = '/sounds/gps-chime.wav';
+export const CHIME_TAG = '<chime />';
+// Also takes the forms a translation service may hand back: <chime>, <chime/>, <chime></chime>.
+export const CHIME_TAG_RE = /<chime\b[^>]*>(?:\s*<\/chime>)?|<\/chime>/gi;
+
 export const parseScript = (text) => {
   if (!text || !text.trim()) return [];
+  // A chime marker splits the text exactly like a pause does; each piece between markers is
+  // parsed as before (2026-12-25).
+  if (CHIME_TAG_RE.test(text)) {
+    CHIME_TAG_RE.lastIndex = 0;
+    const out = [];
+    let nextId = 0;
+    text.split(CHIME_TAG_RE).forEach((piece, i) => {
+      if (i > 0) out.push({ id: nextId++, type: 'chime' });
+      for (const seg of parseScript(piece)) out.push({ ...seg, id: nextId++ });
+    });
+    return out;
+  }
+  CHIME_TAG_RE.lastIndex = 0;
 
   const breakRegex = /<break\s+(?:time="(\d+(?:\.\d+)?)s"|time="(\d+(?:\.\d+)?)ms"|(\d+(?:\.\d+)?)s|strength="(\w+)")\s*\/?>/gi;
   const segments = [];
@@ -46,6 +67,7 @@ export const rebuildScript = (segments) => {
   return segments
     .map((seg) => {
       if (seg.type === 'text') return seg.content;
+      if (seg.type === 'chime') return CHIME_TAG;
       // Round to 1 decimal place — the slider's 0.1s step can otherwise produce a
       // floating-point value like 0.30000000000000004 (ordinary JS float math, e.g.
       // 0.1 + 0.2), which would get written into the actual <break> tag verbatim.

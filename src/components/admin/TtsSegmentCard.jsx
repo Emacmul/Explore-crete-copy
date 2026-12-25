@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Slider } from '@/components/ui/slider';
 import AutoGrowTextarea from '@/components/admin/AutoGrowTextarea';
-import { Play, Clock, Type, Loader2, Volume2, Pencil, X, Check, MapPin, Trash2, BookOpen } from 'lucide-react';
+import { Play, Clock, Type, Loader2, Volume2, Pencil, X, Check, MapPin, Trash2, BookOpen, Bell } from 'lucide-react';
+import { CHIME_URL } from '@/lib/ttsParser';
 import PronunciationDictionaryDialog from './PronunciationDictionaryDialog';
 
 // Per Anoushka, a narrator (relayed by Enda — see CLAUDE_CHANGELOG.md for the full
@@ -113,6 +114,55 @@ export default function TtsSegmentCard({
       el.setSelectionRange(pos, pos);
     });
   };
+
+  // The GPS chime marker (Enda, 2026-12-25): a small card with a button to hear the sound,
+  // and the same two-step remove as a pause.
+  if (segment.type === 'chime') {
+    return (
+      <div className={`bg-slate-800 rounded-lg border p-3 transition-colors ${isPlaying ? 'border-amber-500 bg-amber-900/10' : 'border-sky-700/60'}`}>
+        <div className="flex items-center gap-3">
+          <div className="w-7 h-7 rounded-full bg-sky-900/50 flex items-center justify-center shrink-0">
+            <Bell className="w-3.5 h-3.5 text-sky-300" />
+          </div>
+          <span className="text-xs text-slate-300 flex-1">GPS chime — the sound a listener hears when GPS is lost</span>
+          <button
+            type="button"
+            onClick={() => { try { new Audio(CHIME_URL).play(); } catch { /* nothing to play */ } }}
+            title="Hear the chime"
+            className="text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            <Volume2 className="w-4 h-4" />
+          </button>
+          {onRemove && !confirmingRemove && (
+            <button
+              type="button"
+              onClick={() => setConfirmingRemove(true)}
+              disabled={controlsDisabled}
+              title="Remove this chime"
+              className="text-slate-500 hover:text-red-400 disabled:opacity-30 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+        {confirmingRemove && (
+          <div className="mt-2 flex items-center justify-between gap-2 bg-red-900/20 border border-red-700/50 rounded-md px-2.5 py-2">
+            <span className="text-xs text-red-300">Remove this chime?</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button type="button" onClick={() => setConfirmingRemove(false)}
+                className="flex items-center gap-1 text-xs px-2 py-1 rounded bg-blue-700/30 hover:bg-blue-700/50 border border-blue-600/50 text-slate-200">
+                <X className="w-3 h-3" /> Cancel
+              </button>
+              <button type="button" onClick={() => { setConfirmingRemove(false); onRemove(segment.id); }}
+                className="flex items-center gap-1 text-xs px-2 py-1 rounded bg-red-700/40 hover:bg-red-700/60 border border-red-600/50 text-red-100">
+                <Check className="w-3 h-3" /> Yes, remove
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (segment.type === 'text') {
     return (

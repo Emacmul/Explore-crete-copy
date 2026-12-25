@@ -496,13 +496,15 @@ async function callClaude(prompt: string, apiKey: string, model: string) {
 
 // --- preservation checks ----------------------------------------------------------
 
-const BREAK_TAG_RE = /<break\b[^>]*>/gi;
+// The GPS chime marker <chime /> (2026-12-25) must survive exactly like a pause tag.
+const BREAK_TAG_RE = /<break\b[^>]*>|<chime\b[^>]*>/gi;
+const normChime = (t: string) => String(t || '').replace(/<chime\b[^>]*>(?:\s*<\/chime>)?/gi, '<chime />');
 const GREEK_ARABIC_RE = /[\u0370-\u03FF\u1F00-\u1FFF\u0600-\u06FF]{2,}/gu;
 const BRAND_RE = /(Magical Crete|Explore Crete|Stay Safe Offline)/g;
 
 function requiredPieces(source: string) {
   const pieces: string[] = [];
-  for (const m of String(source || '').matchAll(BREAK_TAG_RE)) pieces.push(m[0]);
+  for (const m of normChime(source).matchAll(BREAK_TAG_RE)) pieces.push(m[0]);
   for (const m of String(source || '').matchAll(GREEK_ARABIC_RE)) pieces.push(m[0]);
   for (const m of String(source || '').matchAll(BRAND_RE)) pieces.push(m[0]);
   return Array.from(new Set(pieces));
@@ -515,7 +517,8 @@ function requiredPieces(source: string) {
 // A stop title's code is not checked here any more: it is never sent to Claude at all, and
 // is put back and verified separately (shared/titleCodes.ts).
 function preservationProblem(item: any, text: string) {
-  return requiredPieces(item.source).filter((p) => !text.includes(p));
+  const t = normChime(text);
+  return requiredPieces(item.source).filter((p) => !t.includes(p));
 }
 
 // --- one batch --------------------------------------------------------------------
@@ -612,7 +615,7 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
   } else if (corrections.length > 0) {
     const note = `CORRECTION NEEDED: these exact pieces were lost or altered and must appear unchanged, character for character: ${corrections
       .flatMap((c: any) => c.missing)
-      .join(', ')}. Keep every <break …> tag exactly where it was.`;
+      .join(', ')}. Keep every <break …> and <chime /> tag exactly where it was.`;
     const fixItems = corrections.map((c: any) => c.item);
     const fixed = await attempt(fixItems, 0, note);
     const fixedByKey = new Map(fixed.done.map((d: any) => [d.item.key, d.text]));
@@ -628,10 +631,15 @@ async function polishBatch({ prompt, batch, glossary, protectedWords, retryLimit
     void note;
   }
 
+  // A lost GPS chime marker is not just "check this" (2026-12-25): without it the chime would
+  // silently vanish from the audio. Such a text is refused, so it keeps its earlier version
+  // (with the chime), and the waypoint shows why.
+  const chimeLost = stillBad.filter((x: any) => preservationProblem(x.item, x.text).some((p: string) => /^<chime/i.test(p)));
+  const flaggedOnly = stillBad.filter((x: any) => !chimeLost.includes(x));
   return {
-    done: [...kept, ...stillBad],
-    flagged: stillBad.map((s: any) => s.item.key),
-    failed: first.failed,
+    done: [...kept, ...flaggedOnly],
+    flagged: flaggedOnly.map((s: any) => s.item.key),
+    failed: [...(first.failed || []), ...chimeLost.map((x: any) => ({ item: x.item, reason: 'the GPS chime marker <chime /> was left out' }))],
     deferred: first.deferred || [],
     terms: first.terms || [],
     usage,
