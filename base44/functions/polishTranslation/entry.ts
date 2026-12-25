@@ -26,7 +26,6 @@ import {
   buildInstruction,
 } from '../../shared/polishDefaults.ts';
 
-
 // The Claude polish pass (2026-12-13).
 //
 // "Clone and translate" produces a raw machine translation. This function turns it into
