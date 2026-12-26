@@ -94,7 +94,7 @@ export default async function (req: Request): Promise<Response> {
     const issues = collectAudioReadinessIssues(source);
     if (issues.notReady.length > 0) {
       return Response.json({
-        error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration or no usable final audio clip. Use "Update Audio" to replace them with the final PCV narration first.`,
+        error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration or no usable final audio clip. Use the "Final audio" button on each waypoint to import it first.`,
       }, { status: 400 });
     }
     if (cloneGaps.length > 0) {

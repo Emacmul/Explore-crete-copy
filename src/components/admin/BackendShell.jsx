@@ -16,7 +16,6 @@ import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
 import DisputesManager from './DisputesManager';
 import TranslationsManager from './TranslationsManager';
 import PolishSettingsPanel from './PolishSettingsPanel';
-import UpdateAudioTool from './UpdateAudioTool';
 import PublishedVersionsPanel from './PublishedVersionsPanel';
 import LoginLogPanel from './LoginLogPanel';
 import PublishVersionDialog from './PublishVersionDialog';
@@ -573,7 +572,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // inside the editor, just a second, more visible entry point for it. This is
   // NOT the Admin's real approve/go-live action (handlePublishClone) — a
   // Narrator hands off to the Admin here, nothing more; going live still needs
-  // the Admin's own review and the Update Audio step.
+  // the Admin's own review and the final audio on every waypoint.
   // Tour review checkpoint (2026-12-13, per the polish brief): marking the tour as reviewed
   // is an EXTRA step that sits before the hand-off, not a replacement for it. So the hand-off
   // asks the polish record first — if the narrator has already reviewed the tour it goes
@@ -634,7 +633,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // Shared by every "about to publish" action below. Per Enda: a tour — a
   // Narrator's clone OR a master tour an Admin builds directly — must NEVER go
   // live while its audio-triggered waypoints still carry the AI-drafted
-  // narration; each one has to have gone through the Update Audio tool
+  // narration; each one must have had its final audio imported
   // (final_audio_applied: true) first. This is purely a fail-fast client-side
   // check with a clear message; the real, unbypassable gate is the same check
   // in saveWalkForBackend, which rejects any approved:true save that doesn't
@@ -683,7 +682,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
       toast({
         variant: 'destructive',
         title: 'Not published: the final audio is missing',
-        description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
+        description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Add it with the “Final audio” button on each waypoint. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
       });
       return;
     }
@@ -719,7 +718,7 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
         toast({
           variant: 'destructive',
           title: 'Not published: the final audio is missing',
-          description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
+          description: `${notReady.length} waypoint${notReady.length === 1 ? ' does' : 's do'} not have the final audio yet. Add it with the “Final audio” button on each waypoint. Customers cannot get this tour until then. ${cloningHint(walkId)}`,
         });
         return false;
       }
@@ -812,20 +811,6 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
     }
     setPublishingVersion(false);
     setPendingPublish(null);
-  };
-
-  // Persists a single waypoint's replacement audio (Update Audio tool). Marking
-  // final_audio_applied true here is the only place in the whole app allowed to
-  // do that — see the reset in DrivingTourWaypointEditor.updateWaypoint, which
-  // flips it back to false the moment audio_clip_url changes any other way.
-  const handleUpdateWaypointAudio = async (walkId, waypointIndex, newAudioUrl) => {
-    const walk = walks.find(w => w.id === walkId);
-    if (!walk) throw new Error('Tour not found — try reloading.');
-    const updatedWaypoints = (walk.waypoints || []).map((wp, i) =>
-      i === waypointIndex ? { ...wp, audio_clip_url: newAudioUrl, final_audio_applied: true } : wp
-    );
-    await callWalkFn('saveWalkForBackend', { id: walkId, patch: { waypoints: updatedWaypoints } });
-    setWalks((prev) => prev.map(w => w.id === walkId ? { ...w, waypoints: updatedWaypoints } : w));
   };
 
   // Admin sends an already-published translation clone back to its narrator for
@@ -955,12 +940,6 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
   // so that's fine; don't start rendering it for narrators without revisiting the data
   // this depends on (name/code/assigned_narrator_email aren't present on those rows).
   const reviewClones = walks.filter(w => w.clone_of && w.finished && !w.approved);
-  // Same "not yet published" pool the Update Audio tool draws from, but widened
-  // to also include a master tour an Admin is building directly (no clone_of, no
-  // Narrator involved at all) — those never show up in reviewClones since that
-  // list is clone-specific, but they need the exact same audio check before they
-  // can go live. isAdmin-gated at the render site below, same as the tool itself.
-  const audioUpdateTours = [...reviewClones, ...walks.filter(w => !w.clone_of && w.approved === false)];
   // Per Enda: once a narrator hands a tour off to the Admin (finished:true), it can sit
   // with the Admin for however long — a week or more — without blocking the narrator
   // from starting a new translation in the meantime. So the "one clone in progress"
@@ -1208,14 +1187,6 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
           <PolishSettingsPanel />
         ) : view === 'versions' && isAdmin ? (
           <PublishedVersionsPanel callWalkFn={callWalkFn} />
-        ) : view === 'updateAudio' && isAdmin ? (
-          // Admin-only, same defense-in-depth pattern as the 'walks' guard just below —
-          // the real boundary is final_audio_applied never being a narrator-settable
-          // field in saveWalkForBackend, not this render check.
-          <UpdateAudioTool
-            tours={audioUpdateTours}
-            onReplaceAudio={handleUpdateWaypointAudio}
-          />
         ) : view === 'walks' && isAdmin ? (
           // Admin-only, both in the nav (AdminStartScreen never offers this button to a
           // narrator) and here — this guard is the actual UI-level backstop for that;
@@ -1276,7 +1247,6 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
             onDashboard={() => setView('dashboard')}
             onManageDisputes={() => setView('disputes')}
             onManageTranslations={() => setView('translations')}
-            onUpdateAudio={() => setView('updateAudio')}
             onManageVersions={() => setView('versions')}
             onPolishSettings={isAdmin ? () => setView('polishSettings') : undefined}
             onManageWalks={() => setView('walks')}

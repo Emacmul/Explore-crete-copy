@@ -85,6 +85,34 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-26 — Final audio imported in each waypoint, with Undo; "Update Audio" screen removed (Enda)
+
+- **Why:** final (PCV) audio arrives as one clip per waypoint. The old way was a separate screen,
+  with no Undo, and it did not list published English tours.
+- Waypoints tab, admins only, WalkAbout/DriveAbout: every row has a "Final audio" button. It
+  also opens on a waypoint marked Done. Choose a file → listen → "Use this audio". Nothing
+  changes before that click; then the tour is saved.
+- Warns (never blocks) if the file name carries another waypoint's code, or the length differs
+  by more than 1 second. "Final audio: x of y waypoints" shows above the list.
+- **Undo**, one step, still there after closing the tour: new waypoint field `previous_audio`
+  (declared in `Walk.jsonc`, or Base44 drops it). Off while the tour is published if the
+  previous audio was a draft, because the server refuses that save.
+- All audio-clip changes go through `src/lib/finalAudio.js`. A new draft over final audio keeps
+  the final clip for Undo. Never sent to customers, never copied to a clone.
+- Fixed along the way:
+  - New draft audio made in Narration & Simulate left the waypoint marked as final. So did a
+    narrator's save on the server. Both now take the mark off.
+  - A waypoint edit rebuilt the whole list from an old copy, so audio finishing on one waypoint
+    could wipe a change made on another meanwhile. It now works on the latest list.
+- **Old system gone:** screen, button and code removed. `UpdateAudioTool.jsx` is a one-line
+  note only because pasting folders over the project cannot delete a file; it may be deleted.
+- Tested in Chrome with the real save, clone and publish code on a stand-in database.
+- **Files:** `FinalAudioPanel.jsx` (new), `src/lib/finalAudio.js` (new),
+  `DrivingTourWaypointEditor.jsx`, `WalkEditor.jsx`, `BackendShell.jsx`, `AdminStartScreen.jsx`,
+  `UpdateAudioTool.jsx`, `tourAudioGate.js`, `Walk.jsonc`, `shared/publishedTours.ts`.
+- **Backend functions changed (need redeploy):** `saveWalkForBackend`, `publishTourVersion`,
+  `cloneWalkForBackend`.
+
 ## 2026-12-25 — Hebrew and Arabic: polish first, like every other language
 Enda: "force the Polish first. We can always undo it."
 - tourAudioGate.isAudioGatedTour no longer exempts RTL languages (exempt since 2026-12-12).

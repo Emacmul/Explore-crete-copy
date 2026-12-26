@@ -341,8 +341,23 @@
           },
           "final_audio_applied": {
             "default": false,
-            "description": "True only once an Admin has replaced this waypoint's AI-generated draft audio with the final PCV (Professional Cloned Voice) narration via the Update Audio tool. Reset to false automatically whenever audio_clip_url changes any other way (regenerated TTS, manual re-upload, removed). A tour cannot be published (approved) while any audio-triggered waypoint has this false \u2014 enforced in base44/functions/saveWalkForBackend.",
+            "description": "True only once an Admin has replaced this waypoint's AI-generated draft audio with the final PCV (Professional Cloned Voice) narration with the Final audio button on the waypoint. Reset to false automatically whenever audio_clip_url changes any other way (regenerated TTS, manual re-upload, removed). A tour cannot be published (approved) while any audio-triggered waypoint has this false \u2014 enforced in base44/functions/saveWalkForBackend.",
             "type": "boolean"
+          },
+          "previous_audio": {
+            "description": "What one Undo puts back after final audio was imported (src/lib/finalAudio.js). Absent when there is nothing to undo. Must stay declared here: Base44 drops undeclared waypoint fields on save.",
+            "properties": {
+              "audio_clip_url": {
+                "type": "string"
+              },
+              "final_audio_applied": {
+                "type": "boolean"
+              },
+              "trigger_audio": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
           },
           "image_url": {
             "type": "string"

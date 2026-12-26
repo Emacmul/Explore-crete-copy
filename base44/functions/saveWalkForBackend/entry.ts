@@ -62,7 +62,7 @@ const NARRATOR_WALK_FIELDS = NARRATOR_WALK_WRITE_FIELDS;
 // the server's own copy of the waypoint, never the client's — speed in
 // particular must never be settable by anyone but an Admin, anywhere.
 // final_audio_applied is deliberately absent — see the comment on the admin
-// branch below; only the Update Audio tool (an admin-only action) may set it.
+// branch below; only the admin's "Final audio" import may set it.
 const NARRATOR_WAYPOINT_FIELDS = NARRATOR_WAYPOINT_WRITE_FIELDS;
 
 // Narrators can't reorder/add/remove waypoints in the UI today (drag is
@@ -82,6 +82,19 @@ function mergeNarratorWaypoints(existingWaypoints: any[], incomingWaypoints: any
     for (const f of NARRATOR_WAYPOINT_FIELDS) {
       if ((f === 'name' || f === 'description') && !allowWalkingText) continue;
       if (f in incoming) merged[f] = incoming[f];
+    }
+    // A narrator never sees final_audio_applied, so the server has to take it off when her
+    // save swaps the clip — otherwise a new draft would still count as final audio. The
+    // final clip is kept for the Admin's Undo. Same rule as src/lib/finalAudio.js.
+    if ((merged.audio_clip_url || '') !== (wp.audio_clip_url || '')) {
+      if (wp.final_audio_applied && wp.audio_clip_url) {
+        merged.previous_audio = {
+          audio_clip_url: wp.audio_clip_url,
+          final_audio_applied: true,
+          trigger_audio: wp.trigger_audio === true,
+        };
+      }
+      merged.final_audio_applied = false;
     }
     return merged;
   });
@@ -202,7 +215,7 @@ export default async function(req) {
     if (actor.kind === 'admin') {
       // Per Enda: a tour must NEVER become publicly purchasable while any of its
       // audio-triggered waypoints still carries the AI-generated draft narration —
-      // only the Update Audio tool (UpdateAudioTool.jsx) may set
+      // only the "Final audio" import (FinalAudioPanel.jsx) may set
       // final_audio_applied:true, once the real PCV (Professional Cloned Voice)
       // audio has replaced it. Applies to a Narrator's clone AND to a master tour
       // an Admin builds directly — same rule, same check, both go through this one
@@ -239,7 +252,7 @@ export default async function(req) {
             // tour can't have its readiness quietly downgraded.
             if (issues.notReady.length > 0) {
               return Response.json({
-                error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration or no usable final audio clip. Use "Update Audio" to replace them with the final PCV narration first.`,
+                error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration or no usable final audio clip. Use the "Final audio" button on each waypoint to import it first.`,
               }, { status: 400 });
             }
             if (issues.missingSystemAudio.length > 0) {
@@ -290,7 +303,7 @@ export default async function(req) {
             });
             if (newUnready.length > 0) {
               return Response.json({
-                error: `This tour is already live — the change would put ${newUnready.length} waypoint(s) on (or back on) the AI draft narration, or leave them without a usable final audio clip. Replace them with the final PCV narration via "Update Audio" first, or unpublish the tour while editing.`,
+                error: `This tour is already live — the change would put ${newUnready.length} waypoint(s) on (or back on) the AI draft narration, or leave them without a usable final audio clip. Import the final audio with the "Final audio" button on each waypoint first, or unpublish the tour while editing.`,
               }, { status: 400 });
             }
             const existingIssues = collectAudioReadinessIssues(existingBeforeSave);
@@ -378,7 +391,7 @@ export default async function(req) {
         const issues = collectAudioReadinessIssues(createPatch);
         if (issues.notReady.length > 0) {
           return Response.json({
-            error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration. Use "Update Audio" to replace them with the final PCV narration first.`,
+            error: `Cannot publish — ${issues.notReady.length} waypoint(s) still have the AI draft narration. Use the "Final audio" button on each waypoint to import it first.`,
           }, { status: 400 });
         }
         if (issues.missingSystemAudio.length > 0) {

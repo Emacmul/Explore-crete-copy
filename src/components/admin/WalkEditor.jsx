@@ -33,6 +33,7 @@ import { generateWalkGpx, downloadTextFile, buildSegmentId, getRoleColour, gener
 import { getRouteTypeForCategory, defaultPriceForCategory } from '@/lib/tourCategories';
 import { MAX_WAYPOINT_IMAGES, compressImage } from '@/lib/waypointImages';
 import { buildImportedWaypoints } from '@/lib/gpxWaypoints';
+import { applyWaypointFields, importFinalAudio, undoFinalAudio } from '@/lib/finalAudio';
 import { toast } from '@/components/ui/use-toast';
 import { buildTourBackupZip } from '@/lib/tourBackupZip';
 import { DEFAULT_SAFETY_NOTES, WALK_SAFETY_NOTES } from '@/lib/defaultSafetyNotes';
@@ -409,6 +410,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // real, confirmed silent-data-loss race, not defensive extra code.
   const editVersionRef = useRef(0);
   const set = (field, value) => { setForm(prev => ({ ...prev, [field]: value })); editVersionRef.current += 1; setDirty(true); };
+  const setWaypoints = (change) => { setForm(prev => ({ ...prev, waypoints: change(prev.waypoints || []) })); editVersionRef.current += 1; setDirty(true); };
   const isDrivingAudioTour = form.route_type === 'driving_audio_tour';
   // Per Enda's report: a WalkAbout (tour_category 'WBT') shares this exact same
   // route_type ('driving_audio_tour') and waypoint/trigger-radius data shape with a
@@ -1249,6 +1251,15 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   }, [pendingAutoSave]);
   const requestAutoSave = () => setPendingAutoSave(true);
 
+  // Final (PCV) audio of one waypoint: import and Undo (Enda, 2026-12-26). Works on the
+  // latest form (`prev`), never on a copy from when the upload started: importing several
+  // clips quickly after each other, or typing while one uploads, must not undo anything.
+  // The waypoint is found by its permanent id, so reordering meanwhile is safe as well.
+  const changeFinalAudio = (uid, index, change) => {
+    setWaypoints(current => current.map((wp, i) => ((uid ? wp.waypoint_uid === uid : i === index) ? change(wp) : wp)));
+    requestAutoSave();
+  };
+
   // Publish / Republish / Unpublish for any tour an Admin has open in the editor —
   // a master (non-clone) tour they built directly, or a narrator's translation clone.
   // The same "must not go live with AI-drafted audio still in place" rule applies to
@@ -1614,7 +1625,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                   onClick={() => handleTogglePublish(true)}
                   disabled={togglingPublish}
                   className="h-7 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700"
-                  title="Publish — blocked until every audio-triggered waypoint has its final PCV audio applied (see Update Audio)."
+                  title="Publish — blocked until every audio-triggered waypoint has its final PCV audio applied (the “Final audio” button on each waypoint)."
                 >
                   {togglingPublish
                     ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2369,7 +2380,10 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               // fields) and no simulator (onOpenSimulator left undefined below).
               <DrivingTourWaypointEditor
                 waypoints={form.waypoints}
-                onChange={wps => set('waypoints', wps)}
+                // A new list, or a function that changes the latest one.
+                onChange={wps => (typeof wps === 'function'
+                  ? setWaypoints(wps)
+                  : set('waypoints', wps))}
                 onTrailPathChange={path => set('trail_path', path)}
                 trailPath={form.trail_path}
                 tourCode={form.code}
@@ -2386,6 +2400,9 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
                 onImportFilesChange={files => set('import_files', files)}
                 audioEnabled={isDrivingAudioTour}
                 audioLocked={audioLocked}
+                onFinalAudioImport={(uid, index, url) => changeFinalAudio(uid, index, wp => importFinalAudio(wp, url))}
+                onFinalAudioUndo={(uid, index) => changeFinalAudio(uid, index, undoFinalAudio)}
+                isLive={form.approved === true}
                 // Master's own waypoints: an RTL clone shows each stop's English original
                 // beside the translation box — see WaypointEnglishReference.
                 masterWaypoints={masterWalk?.waypoints || null}
@@ -2519,7 +2536,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               : { [fieldOrFields]: value };
             setForm(prev => ({
               ...prev,
-              waypoints: prev.waypoints.map((wp, i) => (i === index ? { ...wp, ...fields } : wp)),
+              waypoints: prev.waypoints.map((wp, i) => (i === index ? applyWaypointFields(wp, fields) : wp)),
             }));
             editVersionRef.current += 1;
             setDirty(true);

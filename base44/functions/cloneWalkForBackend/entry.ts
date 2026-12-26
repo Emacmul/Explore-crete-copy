@@ -235,7 +235,8 @@ export default async function(req) {
       // force every narrator to redo physical-world tuning Enda already did once,
       // which nobody has asked for.
       waypoints: (original.waypoints || []).map((w: any) => ({
-        ...w,
+        // The master's Undo (its previous English clip) never follows a translation.
+        ...(({ previous_audio, ...rest }) => rest)(w),
         narration_script: String(w.narration_script || ''),
         audio_clip_url: '',
         trigger_audio: false,

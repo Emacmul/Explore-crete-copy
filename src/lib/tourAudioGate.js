@@ -4,7 +4,7 @@
 // text file has been imported for that tour: the texts are exported, corrected in Word,
 // imported back, and only then is the audio made from those final words. Nothing about
 // how audio is generated changes — the existing tools (per-stop generate, simulator
-// audio, spoken system messages, Update Audio) simply stay locked until that import
+// audio, spoken system messages, final audio) simply stay locked until that import
 // exists, and come back the moment it does.
 //
 // The flag itself is computed server-side by getWalksForBackend (`has_text_import`) so

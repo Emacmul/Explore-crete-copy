@@ -57,6 +57,10 @@ export function buildVersionContent(walk: any): any {
   delete content.created_by_id;
   delete content.import_files;
   delete content.assigned_narrator_email;
+  // The admin's audio Undo is editing data, not part of the tour customers get.
+  if (Array.isArray(content.waypoints)) {
+    content.waypoints = content.waypoints.map(({ previous_audio, ...wp }: any) => wp);
+  }
   return content;
 }
 

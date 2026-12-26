@@ -24,6 +24,8 @@ import AudioTriggerFields from './AudioTriggerFields';
 import NarrationTtsEditor from './NarrationTtsEditor';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
+import FinalAudioPanel from './FinalAudioPanel';
+import { applyWaypointFields, finalAudioProgress } from '@/lib/finalAudio';
 import { downloadScriptAsOdt, buildScriptOdtBlob } from '@/lib/odtExporter';
 import { blobToBase64 } from '@/lib/audioCombiner';
 import { toast } from '@/components/ui/use-toast';
@@ -268,7 +270,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false, onPolishStop = null }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false, onPolishStop = null, onFinalAudioImport = null, onFinalAudioUndo = null, isLive = false }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -523,9 +525,14 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
     const fields = (fieldOrFields && typeof fieldOrFields === 'object')
       ? fieldOrFields
       : { [fieldOrFields]: value };
-    const updated = waypoints.map((wp, i) => {
+    // Built from the latest waypoints, not from this render's copy (2026-12-26): a draft that
+    // finishes generating on one waypoint must not wipe final audio imported on another
+    // while it was busy.
+    onChange((current) => current.map((wp, i) => {
       if (i !== index) return wp;
-      const next = { ...wp, ...fields };
+      // Also looks after the final-audio flag and its Undo whenever the clip itself
+      // changes — see src/lib/finalAudio.js.
+      const next = applyWaypointFields(wp, fields);
       if ('waypoint_role' in fields) {
         next.waypoint_colour = autoColour(fields.waypoint_role);
         // A walk keeps its real point type (landmark, water, viewpoint…) — the role here
@@ -554,18 +561,17 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
       if ('segment_title' in fields) {
         next.name = fields.segment_title;
       }
-      // Any audio_clip_url change made through the normal editing flow — a fresh
-      // TTS render, a manual re-upload, clearing it — means whatever is now
-      // attached is no longer the vetted PCV (Professional Cloned Voice) replacement. Only the
-      // Update Audio tool (a separate screen, outside this editor) is allowed
-      // to set final_audio_applied back to true.
-      if ('audio_clip_url' in fields) {
-        next.final_audio_applied = false;
-      }
       return next;
-    });
-    onChange(updated);
+    }));
   };
+
+  // Which waypoint has its "Final audio" panel open (by its permanent id, so dragging the
+  // list into another order can never move a chosen file to a different waypoint). Separate
+  // from `expanded`: a waypoint marked Done stays locked for editing, but its final audio
+  // arrives precisely after that, so this must open on a Done waypoint too.
+  const [finalAudioOpenKey, setFinalAudioOpenKey] = useState(null);
+  const showFinalAudio = !isNarrator && audioEnabled && !!onFinalAudioImport;
+  const finalAudio = showFinalAudio ? finalAudioProgress(waypoints, masterWaypoints) : null;
 
   const [uploadingImageIndex, setUploadingImageIndex] = useState(null);
 
@@ -936,6 +942,12 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
           {isNarrator ? 'No waypoints assigned to this tour yet.' : 'No waypoints yet. Add tour points above.'}
         </div>
       ) : (
+        <>
+        {finalAudio && finalAudio.needed > 0 && (
+          <p className={`text-sm mb-2 ${finalAudio.done === finalAudio.needed ? 'text-emerald-300' : 'text-amber-300'}`}>
+            Final audio: {finalAudio.done} of {finalAudio.needed} waypoints
+          </p>
+        )}
         <DragDropContext onDragEnd={onDragEnd}>
           <Droppable droppableId="waypoints">
             {(provided) => (
@@ -985,6 +997,8 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
              // filename/toast text elsewhere still uses uniqueWaypointSegmentId directly
              // where needed — nothing about filenames or display text changes here.)
              const depositoryKey = waypointDepositoryKey(waypoints, index);
+             const finalAudioKey = wp.waypoint_uid || `idx${index}`;
+             const finalAudioReady = !!wp.final_audio_applied && !!wp.audio_clip_url;
              return (
               <React.Fragment key={index}>
               {isNewLocation && (
@@ -1055,7 +1069,21 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                       <span className="ml-2 text-xs text-slate-500">{wp.avg_segment_speed_kmh} km/h</span>
                     )}
                   </div>
-                  <span className="text-xs text-slate-500">{getRoleLabel(wp.waypoint_role)}</span>
+                  <span className="hidden sm:inline text-xs text-slate-500">{getRoleLabel(wp.waypoint_role)}</span>
+                  {showFinalAudio && (
+                    <Button
+                      type="button" size="sm"
+                      onClick={e => { e.stopPropagation(); setFinalAudioOpenKey(finalAudioOpenKey === finalAudioKey ? null : finalAudioKey); }}
+                      aria-expanded={finalAudioOpenKey === finalAudioKey}
+                      title={finalAudioReady ? 'This waypoint has its final audio' : 'This waypoint does not have its final audio yet'}
+                      className={`h-7 px-2 text-xs gap-1 shrink-0 border ${finalAudioReady
+                        ? 'bg-emerald-900/40 hover:bg-emerald-900/70 border-emerald-700 text-emerald-300'
+                        : 'bg-blue-700/30 hover:bg-blue-700/50 border-blue-600/50 text-amber-400'}`}
+                    >
+                      {finalAudioReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AudioLines className="w-3.5 h-3.5" />}
+                      Final audio
+                    </Button>
+                  )}
                   <span
                     className="flex items-center gap-1 shrink-0"
                     onClick={e => e.stopPropagation()}
@@ -1094,6 +1122,18 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                     </Button>
                   )}
                 </div>
+
+                {showFinalAudio && finalAudioOpenKey === finalAudioKey && (
+                  <FinalAudioPanel
+                    key={finalAudioKey}
+                    wp={wp}
+                    label={uniqueWaypointSegmentId(waypoints, index) || `Waypoint ${index + 1}`}
+                    lockedMessage={(typeof audioLocked === 'function' ? audioLocked(index) : '') || ''}
+                    isLive={isLive}
+                    onImport={(url) => onFinalAudioImport(wp.waypoint_uid, index, url)}
+                    onUndo={() => onFinalAudioUndo(wp.waypoint_uid, index)}
+                  />
+                )}
 
                 {expanded === index && (
                   <div className="px-4 pb-4 border-t border-slate-600 pt-4 space-y-3">
@@ -1526,6 +1566,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
               )}
               </Droppable>
               </DragDropContext>
+              </>
               )}
 
               {/* Per Enda: the old Segment Script Manager/Editor combined several waypoints'
