@@ -198,7 +198,7 @@ export default function TourSimulator({ onPolishStop = null, polishProgress = nu
     const entry = await uploadToImportDepository(
       form.id, key, script,
       `${label}${wp.segment_title ? ` - ${wp.segment_title}` : ''}.odt`,
-      { fromSimulator: true },
+      { fromSimulator: true, label },
     );
     if (entry) {
       onDepositoryEntry?.(entry);

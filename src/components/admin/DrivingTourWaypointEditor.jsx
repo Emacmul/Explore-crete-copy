@@ -72,7 +72,7 @@ function buildNarrationExportFilename(wp, segGroup, index) {
 // null (after showing a toast) on failure — the caller merges it into its own local
 // `importFiles` copy so the "already in the depository" status updates immediately,
 // without waiting for a full tour reload.
-export async function uploadToImportDepository(walkId, segmentId, script, filename, { fromSimulator = false } = {}) {
+export async function uploadToImportDepository(walkId, segmentId, script, filename, { fromSimulator = false, label = segmentId } = {}) {
   if (!walkId || !segmentId || !script || !script.trim()) return null;
   try {
     const blob = buildScriptOdtBlob(script);
@@ -93,8 +93,8 @@ export async function uploadToImportDepository(walkId, segmentId, script, filena
       variant: 'destructive',
       title: 'Could not add to the shared depository',
       description: fromSimulator
-        ? `The edited script for ${segmentId} was NOT sent to the depository, so narrators would still get the old one — ${err?.message || 'please try again from the Waypoints tab (Replace button).'}`
-        : `${segmentId}'s file downloaded to your computer as usual, but narrators won't see it automatically yet — ${err?.message || 'please try again from this waypoint.'}`,
+        ? `The edited script for ${label} was NOT sent to the depository, so narrators would still get the old one — ${err?.message || 'please try again from the Waypoints tab (Replace button).'}`
+        : `${label}'s file downloaded to your computer as usual, but narrators won't see it automatically yet — ${err?.message || 'please try again from this waypoint.'}`,
     });
     return null;
   }
@@ -276,6 +276,10 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
   const isWalk = tourCategory === 'WHT';
   const isNarrator = userRole === 'narrator';
+  // The shared depository hands the ENGLISH scripts to narrators, so only an English
+  // original ever sends anything there. In a translation, Done used to try it as well; the
+  // server refused, and a red error appeared although everything was saved (Enda, 2026-12-26).
+  const usesDepository = !isNarrator && !isClone;
   // WBT is always fixed at 3.5 km/h. DDV falls back to the Admin-set default
   // driving speed from the Details tab (form.default_driving_speed_kmh) until a
   // Primary-Start waypoint sets its own avg_segment_speed_kmh; 50 is the last-resort
@@ -602,7 +606,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
     const uniqueSegId = uniqueWaypointSegmentId(waypoints, index);
     const depositoryKey = waypointDepositoryKey(waypoints, index);
     setUploadingDepositoryFor(depositoryKey);
-    const entry = await uploadToImportDepository(walkId, depositoryKey, wp.narration_script, buildNarrationExportFilename(wp, segGroup, index));
+    const entry = await uploadToImportDepository(walkId, depositoryKey, wp.narration_script, buildNarrationExportFilename(wp, segGroup, index), { label: uniqueSegId });
     if (entry) {
       mergeImportFileEntry(entry);
       toast({ title: 'Added to the shared depository', description: `Narrators cloning this tour will now auto-download ${uniqueSegId}'s script.` });
@@ -1463,7 +1467,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                       </>
                     )}
 
-                    {!isNarrator && wp.segment_id && (wp.narration_script || '').trim() && (
+                    {usesDepository && wp.segment_id && (wp.narration_script || '').trim() && (
                       <div className="pt-2 border-t border-slate-600 flex items-center justify-between gap-2 text-xs">
                         {importFiles.some((f) => f.segment_id === depositoryKey) ? (
                           <span className="flex items-center gap-1.5 text-emerald-400">
@@ -1497,14 +1501,11 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                           // Per Enda (follow-up 72): auto-export the finished script as
                           // a .odt the moment a waypoint is marked done — see
                           // buildNarrationExportFilename/downloadScriptAsOdt above.
-                          // !isNarrator guards this even though this button only ever
-                          // renders for an admin today (the Waypoints tab itself is
-                          // hidden from narrators in WalkEditor.jsx) — cheap insurance
-                          // against this component ever being reused for a narrator
-                          // view later. Skipped entirely when there's no script text
+                          // English originals only, admins only (usesDepository, above):
+                          // the file is what narrators translate from. Skipped entirely when there's no script text
                           // yet, so marking a GPS-only waypoint (no narration) done
                           // never downloads an empty file.
-                          if (!isNarrator && (wp.narration_script || '').trim()) {
+                          if (usesDepository && (wp.narration_script || '').trim()) {
                             const exportFilename = buildNarrationExportFilename(wp, segGroup, index);
                             downloadScriptAsOdt(wp.narration_script, exportFilename);
                             // Per Enda: the same file, pushed straight into the shared
@@ -1516,7 +1517,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                             // skipped quietly otherwise, same as a brand-new unsaved tour
                             // already skips other walkId-dependent actions.
                             if (wp.segment_id && walkId) {
-                              uploadToImportDepository(walkId, depositoryKey, wp.narration_script, exportFilename)
+                              uploadToImportDepository(walkId, depositoryKey, wp.narration_script, exportFilename, { label: uniqueWaypointSegmentId(waypoints, index) })
                                 .then((entry) => mergeImportFileEntry(entry));
                             }
                           }
@@ -1541,7 +1542,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                             // Admin-only (same boundary as manageTourImportFiles'
                             // 'remove' action), and deliberately not awaited — cleanup
                             // should never make Save Route itself feel slower.
-                            if (ok && !isNarrator) {
+                            if (ok && usesDepository) {
                               pruneImportDepository(walkId, waypoints, importFiles, onImportFilesChange);
                             }
                           }}

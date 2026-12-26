@@ -85,6 +85,18 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-26 — No more false "shared depository" error in translations (Enda)
+
+- **Why:** clicking "Mark Waypoint as Done" in the Dutch WAR showed a red error although the
+  work was saved. The Waypoints tab also tried to send the Dutch script to the shared
+  depository, which only holds the English scripts narrators translate from. The server
+  refused it (400). Older fault; the simulator tab already skipped translations.
+- In a translation, Done now only saves: no depository upload, no script file download, no
+  "Not yet in the shared depository" line or Add button, no depository clean-up on Save Route.
+- English originals work as before. A genuine depository error now names the waypoint
+  ("WAR1a") instead of its internal id ("wp_b816…").
+- **Files:** `DrivingTourWaypointEditor.jsx`, `TourSimulator.jsx`. No functions changed.
+
 ## 2026-12-26 — Final audio imported in each waypoint, with Undo; "Update Audio" screen removed (Enda)
 
 - **Why:** final (PCV) audio arrives as one clip per waypoint. The old way was a separate screen,
