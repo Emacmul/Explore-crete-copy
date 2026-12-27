@@ -5,7 +5,8 @@
 // The GPS chime (Enda, 2026-12-25): the same soft sound the tour player makes when GPS is
 // lost at the end of a stop. Written <chime /> in a script, it becomes the sound itself in
 // the waypoint's audio, so the introduction can say "when you hear <chime />, tap Play".
-export const CHIME_URL = '/sounds/gps-chime.wav';
+// Changing the sound? Give the file a new name, or phones may keep playing the old one.
+export const CHIME_URL = '/sounds/gps-chime-warm.wav';
 export const CHIME_TAG = '<chime />';
 // Also takes the forms a translation service may hand back: <chime>, <chime/>, <chime></chime>.
 export const CHIME_TAG_RE = /<chime\b[^>]*>(?:\s*<\/chime>)?|<\/chime>/gi;

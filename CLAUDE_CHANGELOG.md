@@ -85,6 +85,18 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-27 — GPS chime: on-screen line removed, new softer 3-note sound
+Enda: the start-screen line broke the rule "chime only, no words" — the intro (waypoint 1a) explains
+the chime. DO NOT add any on-screen or spoken text about the chime or lost GPS again.
+- DrivingTourPlayer: start-screen line removed. i18n: key player.chimeHint removed, so it also leaves
+  UI Translations (a saved translation of it in the database is simply never read).
+- New sound public/sounds/gps-chime-warm.wav: 3 notes E4-B3-E4 (down, then back up), two octaves lower
+  than before, soft swell and no metallic ring (Enda chose by ear), 2.2 s. New file name so no phone keeps the old sound from its cache.
+  The old gps-chime.wav is no longer used.
+- ttsParser CHIME_URL → new file; narrationUtils length estimate 1.4 s → 2.2 s per chime.
+- Waypoint audio built before today still has the OLD chime inside it; rebuild those waypoints.
+- Unchanged: when the chime plays, and the pulsing Play button. No backend function changed.
+
 ## 2026-12-26 — No more false "shared depository" error in translations (Enda)
 
 - **Why:** clicking "Mark Waypoint as Done" in the Dutch WAR showed a red error although the

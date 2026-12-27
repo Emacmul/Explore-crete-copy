@@ -1602,14 +1602,8 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
             </Button>
           </div>
         )}
-        {/* The GPS chime, explained before the tour starts (Enda, 2026-12-25) — for anyone
-            who skips or forgets the introduction. Not shown for an indoor (manual-only) tour,
-            which never uses GPS. */}
-        {status === 'idle' && !tourComplete && !manualOnlyTour && (
-          <p className="text-xs text-slate-300 bg-slate-700/40 border border-slate-600 rounded-lg px-3 py-2 mb-2">
-            🔔 {t('player.chimeHint')}
-          </p>
-        )}
+        {/* No on-screen text about the GPS chime, ever (Enda, 2026-12-27): the introduction
+            (waypoint 1a) explains it, and words on the screen break the spell of the story. */}
         <div className="flex items-center gap-2">
           {status === 'idle' && !tourComplete && (
             <Button
