@@ -85,6 +85,16 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-27 — Six leftover GPS texts removed; location notice gets a correct title
+Enda: weak/lost GPS texts should not exist any more (Stay Safe Offline; notices dropped 2026-12-15).
+- i18n: removed player.gpsUnavailable, gpsWeakSignal, gpsAccuracyIssueTitle, gpsAccuracyWeak,
+  gpsIssueSpokenNoSignal, gpsIssueSpokenLowAccuracy. Nothing used them; they only cluttered UI
+  Translations. Saved translations of them in the database are simply never read.
+- The location-refused notice (kept) had the title "GPS signal lost". Now "Location is switched off",
+  under a NEW key player.locationOffTitle (replaces player.gpsIssueTitle), so the old saved
+  translations of "GPS signal lost" cannot come back. Needs translating in UI Translations.
+- No backend function changed.
+
 ## 2026-12-27 — GPS chime: on-screen line removed, new softer 3-note sound
 Enda: the start-screen line broke the rule "chime only, no words" — the intro (waypoint 1a) explains
 the chime. DO NOT add any on-screen or spoken text about the chime or lost GPS again.

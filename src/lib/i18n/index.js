@@ -336,18 +336,16 @@ export const translations = {
     'player.continueTourNote': "You were part-way through this tour. Continue without replaying the stops you have already heard.",
     'player.restartFromHere': "Restart tour from here",
     'player.nextStopLabel': "Next stop",
-    'player.gpsIssueTitle': "GPS signal lost",
+    // Title above player.gpsPermissionDenied: the ONLY location notice there is. No text about
+    // weak or lost GPS, shown or spoken, may be added (Enda, 2026-12-15 and 2026-12-27).
+    'player.locationOffTitle': "Location is switched off",
     // Per Enda: WalkAbouts already share this exact player/wording with Driving Tours
     // (both use route_type 'driving_audio_tour' — see DrivingTourPlayer.jsx), so "pull
     // over safely" and "as you keep driving" were already being shown to someone on
     // foot, not just a future risk. Softened to read correctly either way, the same
     // approach already used elsewhere in this app for wording shared between a driving
     // and a walking context, rather than adding parallel translated strings.
-    'player.gpsUnavailable': "Directions and narration may be delayed or missing until signal returns. If you're unsure of the route, stop somewhere safe and check your map.",
     'player.gpsPermissionDenied': "This app no longer has permission to use your location. Directions and narration have stopped. Stop somewhere safe, then re-enable location for this app.",
-    'player.gpsWeakSignal': "weak signal",
-    'player.gpsAccuracyIssueTitle': "GPS too imprecise to use",
-    'player.gpsAccuracyWeak': "Your location signal is on but not precise enough right now, so directions and narration may not trigger. This is common in mountainous areas — it should improve as you keep moving. If you're unsure of the route, stop somewhere safe and check your map.",
     'player.gpsNotSupported': "This device or browser doesn't support location tracking, so this tour can't start. Try a different browser, or a phone with GPS.",
     // Off-route warning — per Anoushka/Enda (follow-up 156): different from the GPS-issue
     // warnings above. Those mean the GPS fix itself can't be trusted; this means the fix
@@ -362,10 +360,6 @@ export const translations = {
     'player.speedHintsOn': "Speed reminders: on (tap to turn off)",
     'player.speedHintsOff': "Speed reminders: off (tap to turn on)",
     'player.offRouteSpoken': "It looks like you've gone off the planned route. Please check your map to get back on track. I'll carry on with the tour once you're back on the route.",
-    // Spoken out loud (text-to-speech) the moment the GPS warning banner first appears,
-    // so a driver never has to look at the screen to know what's happening or what to do.
-    'player.gpsIssueSpokenNoSignal': "We're experiencing a GPS signal problem due to your surroundings. This is not an app failure. If your narration doesn't resume, press the Play button on your screen to continue listening to your tour.",
-    'player.gpsIssueSpokenLowAccuracy': "Your GPS signal is too weak to pinpoint your location right now, due to your surroundings. This is not an app failure. If your narration doesn't resume, press the Play button on your screen to continue listening to your tour.",
     // "Resume narration" (2026-09-23): playback interrupted by the camera or another
     // app must never cost a customer their place. Deliberately promises nothing about
     // audio continuing in the background — that genuinely differs between phones.

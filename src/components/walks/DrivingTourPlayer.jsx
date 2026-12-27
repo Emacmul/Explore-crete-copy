@@ -1339,7 +1339,7 @@ const DrivingTourPlayer = forwardRef(function DrivingTourPlayer({ walk, safetyCo
   // during a running tour, the status bar must never keep showing a reassuring green
   // "running" — see audit findings U-07 (2026-09-09 original review and re-check).
   const gpsIssueActive = !!gpsIssue && status === 'running';
-  const gpsIssueTitle = t('player.gpsIssueTitle');
+  const gpsIssueTitle = t('player.locationOffTitle');
   const statusMeta = gpsIssueActive
     ? { label: gpsIssueTitle, color: 'text-red-400' }
     : STATUS[status];
