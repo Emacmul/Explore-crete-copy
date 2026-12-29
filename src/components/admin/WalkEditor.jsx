@@ -24,6 +24,7 @@ import ClaudePolishBox from '@/components/admin/ClaudePolishBox';
 import useTourPolish from '@/hooks/useTourPolish';
 import useStopPolish from '@/hooks/useStopPolish';
 import DrivingTourWaypointEditor from './DrivingTourWaypointEditor';
+import WholeTourAudio from './WholeTourAudio';
 import DrivingTourExportPanel from './DrivingTourExportPanel';
 import TourSimulator from './TourSimulator';
 import TrailPathEditor from './TrailPathEditor';
@@ -1327,7 +1328,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
   // one download instead of clicking through each waypoint/segment individually.
   // Per Enda: with the PCV (Professional Cloned Voice) audio produced per waypoint
   // and the live app already playing per-waypoint clips, there's no production need
-  // for one combined file — this is purely a "grab everything, just in case" safety copy.
+  // for one combined file (WholeTourAudio.jsx makes one to listen to) — this is purely a "grab everything, just in case" safety copy.
   const handleDownloadBackup = async () => {
     if (downloadingBackup) return;
     setDownloadingBackup(true);
@@ -1689,6 +1690,11 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           )}
         </div>
       </div>
+
+      {/* Above the tabs, so it is on screen whichever tab is open. Admins only. */}
+      {form.id && !isNarrator && form.route_type === 'driving_audio_tour' && (
+        <WholeTourAudio form={form} masterWaypoints={form.clone_of ? masterWalk?.waypoints || null : null} />
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 bg-slate-800 rounded-xl p-1 mb-6">

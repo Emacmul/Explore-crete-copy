@@ -85,6 +85,20 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-29 — "Listen to the whole tour": all audio as one file (Enda)
+
+- **Why:** Enda needs to hear and download a finished, not yet published tour as one file.
+- WalkAbout/DriveAbout editor, admins only: amber-edged box above the tabs. "Make one audio
+  file" joins every clip customers hear, in tour order, 1 second of silence between waypoints.
+  Then: player, "Now at" list to jump to a waypoint, Download button (WAV).
+- Made in the browser. No upload, no credits, nothing in the tour changes.
+- Waypoints that should speak but have no audio are listed as "not in the file". A clip that
+  cannot be loaded (3 tries) or played stops the job and is named; never silently skipped.
+- If a clip changes afterwards, the old file is withdrawn and it asks to make it again.
+- WAV, mono: clips keep their own quality when all the same, otherwise 44.1 kHz.
+- **Files:** `WholeTourAudio.jsx` (new), `src/lib/wholeTourAudio.js` (new), `WalkEditor.jsx`.
+  No functions changed.
+
 ## 2026-12-27 — Six leftover GPS texts removed; location notice gets a correct title
 Enda: weak/lost GPS texts should not exist any more (Stay Safe Offline; notices dropped 2026-12-15).
 - i18n: removed player.gpsUnavailable, gpsWeakSignal, gpsAccuracyIssueTitle, gpsAccuracyWeak,
