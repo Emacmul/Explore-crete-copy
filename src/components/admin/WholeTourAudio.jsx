@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Download, Headphones, Loader2, X } from 'lucide-react';
+import ListenOnlyPlayer from '@/components/ui/ListenOnlyPlayer';
 import { buildWholeTourAudio, collectTourClips } from '@/lib/wholeTourAudio';
 
 // "Listen to the whole tour": every waypoint's audio joined into one file, to play here or
-// download (Enda, 2026-12-29). Admins only: the parent never renders it for a narrator.
-// Works on an unpublished tour, and changes nothing in it.
+// download (Enda, 2026-12-29). Narrators can listen to their own translations, but only an
+// admin (`canDownload`) can download. Works on an unpublished tour, and changes nothing in it.
 
 function clock(total) {
   const s = Math.round(total);
@@ -13,8 +14,8 @@ function clock(total) {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 
-export default function WholeTourAudio({ form, masterWaypoints = null }) {
-  const { clips, missing } = collectTourClips(form.waypoints, masterWaypoints);
+export default function WholeTourAudio({ form, masterWaypoints = null, canDownload = false }) {
+  const { clips, missing } = collectTourClips(form.waypoints, masterWaypoints, { byScript: !canDownload });
   const drafts = clips.filter((c) => !c.final).length;
   // Changes whenever a clip is replaced, added, removed or moved.
   const version = clips.map((c) => `${c.label}|${c.url}`).join('\n');
@@ -60,8 +61,8 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
     }
   };
 
-  const handleTimeUpdate = (e) => {
-    const t = e.currentTarget.currentTime + 0.05;
+  const followTime = (seconds) => {
+    const t = seconds + 0.05;
     let i = result.chapters.length - 1;
     while (i > 0 && result.chapters[i].start > t) i--;
     setPlayingIndex(i);
@@ -70,6 +71,7 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
   const jumpTo = (i) => {
     setPlayingIndex(i);
     if (!audioRef.current) return;
+    if (!canDownload) { audioRef.current.playFrom(result.chapters[i].start); return; }
     audioRef.current.currentTime = result.chapters[i].start;
     audioRef.current.play().catch(() => {});
   };
@@ -84,8 +86,10 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
         <div className="flex-1 min-w-[200px]">
           <h3 className="text-white font-semibold">Listen to the whole tour</h3>
           <p className="text-sm text-slate-300">
-            {clips.length} audio clips, joined into one file.
-            {drafts === 0 ? ' All final audio.' : drafts === clips.length ? ' All draft audio.' : ` ${clips.length - drafts} final, ${drafts} draft.`}
+            {!canDownload ? 'Hear all your audio one after the other, from start to finish.' : (<>
+              {clips.length} audio clips, joined into one file.
+              {drafts === 0 ? ' All final audio.' : drafts === clips.length ? ' All draft audio.' : ` ${clips.length - drafts} final, ${drafts} draft.`}
+            </>)}
           </p>
         </div>
         {progress ? (
@@ -94,7 +98,7 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
           </Button>
         ) : (!result || outdated) && (
           <Button type="button" onClick={handleBuild} className="bg-amber-500 hover:bg-amber-600 text-white gap-2">
-            <Headphones className="w-4 h-4" /> {outdated ? 'Make the file again' : 'Make one audio file'}
+            <Headphones className="w-4 h-4" /> {!canDownload ? 'Get the audio ready' : outdated ? 'Make the file again' : 'Make one audio file'}
           </Button>
         )}
       </div>
@@ -102,7 +106,7 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
       {missing.length > 0 && (
         <p className="flex items-start gap-2 text-sm text-amber-300">
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-          No audio yet, so not in the file: {missing.join(', ')}
+          {canDownload ? 'No audio yet, so not in the file' : 'These waypoints have no audio yet'}: {missing.join(', ')}
         </p>
       )}
 
@@ -125,12 +129,16 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
       )}
 
       {result && outdated && (
-        <p className="text-sm text-amber-300">The tour&apos;s audio has changed since this file was made. Make it again to hear the changes.</p>
+        <p className="text-sm text-amber-300">{canDownload
+          ? "The tour's audio has changed since this file was made. Make it again to hear the changes."
+          : 'You have changed some audio. Click “Get the audio ready” again to hear it.'}</p>
       )}
 
       {result && !outdated && (
         <div className="space-y-3">
-          <audio ref={audioRef} controls src={result.url} onTimeUpdate={handleTimeUpdate} className="w-full" aria-label="Whole tour" />
+          {canDownload
+            ? <audio ref={audioRef} controls src={result.url} onTimeUpdate={(e) => followTime(e.currentTarget.currentTime)} className="w-full" aria-label="Whole tour" />
+            : <ListenOnlyPlayer ref={audioRef} src={result.url} onTime={followTime} label="Whole tour" />}
           <div className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-2 text-sm text-slate-300 flex-1 min-w-[220px]">
               <span className="shrink-0">Now at:</span>
@@ -144,11 +152,11 @@ export default function WholeTourAudio({ form, masterWaypoints = null }) {
                 ))}
               </select>
             </label>
-            <Button asChild className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
+            {canDownload && <Button asChild className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
               <a href={result.url} download={fileName}>
                 <Download className="w-4 h-4" /> Download ({clock(result.seconds)}, {Math.max(1, Math.round(result.size / 1048576))} MB)
               </a>
-            </Button>
+            </Button>}
           </div>
         </div>
       )}

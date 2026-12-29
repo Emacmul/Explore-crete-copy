@@ -1084,6 +1084,9 @@ export default function BackendShell({ user, userRole, isSuperAdmin, authMode, u
               onSave={handleSave}
               onCancel={() => { setEditingWalk(null); setFocusWaypointIndex(null); }}
               userRole={userRole}
+              // Narrators listen, admins download (Enda, 2026-12-29). An admin who opens the
+              // Narr Studio stays an admin.
+              canDownloadAudio={isAdmin || !!isSuperAdmin || !!unrestricted}
               focusWaypointIndex={focusWaypointIndex}
               onToggleFinished={handleToggleFinished}
               onTogglePublish={handleTogglePublish}

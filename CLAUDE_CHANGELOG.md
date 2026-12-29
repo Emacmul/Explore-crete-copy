@@ -85,6 +85,23 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-29 — Narrators can listen to their whole tour; no audio downloads for narrators (Enda)
+
+- **Why:** only the narrator can judge her own language. But her audio must not end up elsewhere.
+- "Listen to the whole tour" now also shows on a narrator's own WalkAbout/DriveAbout
+  translations, to listen only. It names waypoints that have a text but no audio.
+- For narrators removed: "Download" (script + audio) and "Download chime" in Narration &
+  Simulate, and the browser's own player, whose menu can save the sound. They get
+  `ListenOnlyPlayer`: play, pause, move, nothing else.
+- One switch, `canDownloadAudio`, set in `BackendShell.jsx`: true for admins, also when an
+  admin works in the Narr Studio. Everything below it defaults to no download.
+- Admins: unchanged. Every tour in every language, with the whole-tour file, the waypoint
+  Download and "Download all backups".
+- This stops easy copying, not a determined person: sound that plays can be recorded.
+- **Files:** `ListenOnlyPlayer.jsx` (new), `WholeTourAudio.jsx`, `wholeTourAudio.js`,
+  `NarrationTtsEditor.jsx`, `AudioTriggerFields.jsx`, `TourSimulator.jsx`,
+  `DrivingTourWaypointEditor.jsx`, `WalkEditor.jsx`, `BackendShell.jsx`. No functions changed.
+
 ## 2026-12-29 — "Listen to the whole tour": all audio as one file (Enda)
 
 - **Why:** Enda needs to hear and download a finished, not yet published tour as one file.

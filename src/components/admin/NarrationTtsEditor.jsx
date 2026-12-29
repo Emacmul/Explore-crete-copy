@@ -17,6 +17,7 @@ import { useEnglishReferenceHidden } from '@/lib/englishReference';
 import { isRtlLanguage } from '@/lib/textDirection';
 import PronunciationCheckPanel from './PronunciationCheckPanel';
 import AudioPlayer from '@/components/ui/AudioPlayer';
+import ListenOnlyPlayer from '@/components/ui/ListenOnlyPlayer';
 import { Loader2, Sparkles, Pause, Play, Download, Braces, FileText, Square, CheckCircle2, Gauge, RefreshCw, Bell } from 'lucide-react';
 import { downloadScriptAsDocx } from '@/lib/docxExporter';
 import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
@@ -265,7 +266,7 @@ function hasWordingChange(originalSegs, attemptedText) {
 // effect below for why. Every other caller of this component (DrivingTourWaypointEditor,
 // SegmentScriptEditor) never hides it this way, so the default of `true` leaves them
 // completely unaffected.
-export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, onAudioChange, onAutoSave, fixedLanguage, waypointSegmentId, waypointSegmentTitle, doneLocked = false, currentWalkId, onTestSegment, isNarrator = false, visible = true, paceDistanceM = null, paceAvailableSec = null, paceSpeedKmh = null, paceAudioDurationSec = null, paceHasNext = null, audioLocked = false }) {
+export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, onAudioChange, onAutoSave, fixedLanguage, waypointSegmentId, waypointSegmentTitle, doneLocked = false, currentWalkId, onTestSegment, isNarrator = false, canDownload = false, visible = true, paceDistanceM = null, paceAvailableSec = null, paceSpeedKmh = null, paceAudioDurationSec = null, paceHasNext = null, audioLocked = false }) {
   const { keys: apiKeys, reload: reloadApiKeys } = useNarratorApiKeys();
   const { uploadWithRetry, retrying: retryingUpload } = useAudioUploadRetry();
   // Per the 2026-10-05 report ("No Google TTS API key found" shown twice in an hour to
@@ -1623,6 +1624,7 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
   })();
 
   const handleDownload = async () => {
+    if (!canDownload) return; // admins only (Enda, 2026-12-29); the button is hidden too
     // Download the full edited script as .docx (break tags preserved)
     if (script) {
       downloadScriptAsDocx(script, `${downloadBaseName}.docx`);
@@ -1885,14 +1887,14 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
               className="text-sky-300 hover:text-sky-100 h-7 px-2 text-xs gap-1">
               <Bell className="w-3 h-3" /> Insert chime
             </Button>
-            <a
+            {canDownload && <a
               href={CHIME_URL}
               download="GPS chime.wav"
               title="Download the chime, to put it into your own recordings"
               className="text-slate-400 hover:text-slate-200 h-7 px-2 text-xs inline-flex items-center gap-1"
             >
               <Download className="w-3 h-3" /> Download chime
-            </a>
+            </a>}
           </div>
 
           {/* Editable script textarea — same pastel yellow as every duplicate copy further
@@ -2373,14 +2375,14 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
                   {generatingSegmentId !== null ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                   {generatingSegmentId !== null ? 'Generating…' : 'Save & Listen Again'}
                 </Button>
-                <Button
+                {canDownload && <Button
                   type="button" variant="outline"
                   onClick={handleDownload}
                   disabled={!hasSegmentAudios || busy}
                   className="bg-slate-800 border-slate-500 text-slate-200 hover:bg-slate-700 gap-2"
                 >
                   <Download className="w-4 h-4" /> Download
-                </Button>
+                </Button>}
               </div>
             </>
           )}
@@ -2398,7 +2400,9 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
               {segments ? 'Last saved audio (a version below may be newer, unsaved)' : 'Current saved audio'}
             </span>
           </div>
-          <AudioPlayer src={audioUrl} className="w-full" />
+          {canDownload
+            ? <AudioPlayer src={audioUrl} className="w-full" />
+            : <ListenOnlyPlayer src={audioUrl} label="Saved audio" />}
 
           {/* Per Enda's request: right here, where the last saved audio is shown, a
               narrator can see how its real length compares to the real driving time

@@ -4,6 +4,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Upload, FileCheck, Loader2, Trash2, Volume2, Compass } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
+import ListenOnlyPlayer from '@/components/ui/ListenOnlyPlayer';
 
 /**
  * Renders GPS audio trigger fields for a driving tour waypoint.
@@ -21,7 +22,7 @@ import { base44 } from '@/api/base44Client';
  *   wp       – the waypoint object
  *   onChange – (field, value) callback
  */
-export default function AudioTriggerFields({ wp, onChange }) {
+export default function AudioTriggerFields({ wp, onChange, canDownload = false }) {
   const [uploading, setUploading] = useState(false);
 
   const handleAudioUpload = async (e) => {
@@ -68,7 +69,9 @@ export default function AudioTriggerFields({ wp, onChange }) {
                 <div className="flex items-center gap-3 bg-green-900/30 border border-green-700/50 rounded-lg px-3 py-2">
                   <FileCheck className="w-4 h-4 text-green-400 shrink-0" />
                   <span className="text-green-300 text-sm flex-1 truncate">Audio clip uploaded</span>
-                  <audio controls src={wp.audio_clip_url} className="h-7" />
+                  {canDownload
+                    ? <audio controls src={wp.audio_clip_url} className="h-7" />
+                    : <ListenOnlyPlayer src={wp.audio_clip_url} className="flex-1" />}
                   <button
                     type="button"
                     onClick={() => onChange('audio_clip_url', '')}

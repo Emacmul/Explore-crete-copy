@@ -270,7 +270,7 @@ const routeWaypoints = async (points) => {
   return res.data.trail;
 };
 
-export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false, onPolishStop = null, onFinalAudioImport = null, onFinalAudioUndo = null, isLive = false }) {
+export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCode, tourCategory, onSave, saving, onAutoSave, userRole = 'admin', focusWaypointIndex, onTrailPathChange, defaultDrivingSpeedKmh, targetLanguage, walkId, importFiles = [], onImportFilesChange, onOpenSimulator, audioEnabled = true, masterWaypoints = null, audioLocked = false, polishStops = [], onStopReviewed = null, isClone = false, guideTour = false, onPolishStop = null, canDownloadAudio = false, onFinalAudioImport = null, onFinalAudioUndo = null, isLive = false }) {
   // Per Enda (2026-11-23): a Walk/Hike is the same thing as a WalkAbout/DriveAbout
   // without audio and without a simulator — it uses this exact editor, so the only
   // difference inside it is whether the narration/TTS and audio-trigger blocks render.
@@ -1201,6 +1201,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
 
                         {/* Editable: Narration Script & TTS */}
                         <NarrationTtsEditor
+                          canDownload={canDownloadAudio}
                           // Per the Hebrew narrator's request (2026-11-12): without the
                           // clone's own id, NarrationTtsEditor can neither fetch this stop's
                           // English master script nor clear the English reference for the
@@ -1241,6 +1242,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
 
                         {/* Editable: Audio Trigger Fields */}
                         <AudioTriggerFields
+                          canDownload={canDownloadAudio}
                           wp={wp}
                           onChange={(field, value) => updateWaypoint(index, field, value)}
                         />
@@ -1387,6 +1389,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                         {audioEnabled && (<>
                         {/* Narration Script & TTS generation */}
                         <NarrationTtsEditor
+                          canDownload={canDownloadAudio}
                           // Same as the narrator branch above — the clone's own id, so the
                           // English reference and its one-time removal behave identically.
                           currentWalkId={walkId}

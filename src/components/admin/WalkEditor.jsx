@@ -109,7 +109,7 @@ function SaveButton({ onSave, saving, canSave }) {
   );
 }
 
-export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, onTextsChanged, allWalks = [], underTabsActions = null }) {
+export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin', canDownloadAudio = userRole !== 'narrator', focusWaypointIndex, onToggleFinished, onTogglePublish, onToggleAdminCompleted, onTextsChanged, allWalks = [], underTabsActions = null }) {
   const isNarrator = userRole === 'narrator';
   console.log('WalkEditor mounted/rendering');
   const [form, setForm] = useState({ ...EMPTY_WALK, ...walk });
@@ -1691,9 +1691,10 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
         </div>
       </div>
 
-      {/* Above the tabs, so it is on screen whichever tab is open. Admins only. */}
-      {form.id && !isNarrator && form.route_type === 'driving_audio_tour' && (
-        <WholeTourAudio form={form} masterWaypoints={form.clone_of ? masterWalk?.waypoints || null : null} />
+      {/* Above the tabs, so it is on screen whichever tab is open. Narrators have it on their
+          own translations, to listen only (Enda, 2026-12-29). */}
+      {form.id && form.route_type === 'driving_audio_tour' && (
+        <WholeTourAudio form={form} canDownload={canDownloadAudio} masterWaypoints={form.clone_of ? masterWalk?.waypoints || null : null} />
       )}
 
       {/* Tabs */}
@@ -2385,6 +2386,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
               // audio (audioEnabled={false} hides the narration/TTS and audio-trigger
               // fields) and no simulator (onOpenSimulator left undefined below).
               <DrivingTourWaypointEditor
+                canDownloadAudio={canDownloadAudio}
                 waypoints={form.waypoints}
                 // A new list, or a function that changes the latest one.
                 onChange={wps => (typeof wps === 'function'
@@ -2506,7 +2508,7 @@ export default function WalkEditor({ walk, onSave, onCancel, userRole = 'admin',
           // that had its own Save Route button.
           <div className="space-y-4">
           {claudePolishBox}
-          <TourSimulator onPolishStop={polishStop} polishProgress={polishProgress} audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
+          <TourSimulator canDownloadAudio={canDownloadAudio} onPolishStop={polishStop} polishProgress={polishProgress} audioLocked={audioLocked} jumpRequestIndex={simulatorJumpIndex} onJumpRequestHandled={() => setSimulatorJumpIndex(null)} form={form} onWaypointUpdate={(index, fieldOrFields, value) => {
             // Per Enda's follow-up 53 report: this now also accepts an object of
             // several field:value pairs applied together in one rebuild, so
             // TourSimulator's onAudioChange (which used to make three separate calls

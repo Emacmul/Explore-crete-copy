@@ -17,7 +17,9 @@ const MAX_WAV_BYTES = 0xffffffff - 44;
 
 // What a customer hears (audio switched on, and a clip there), plus the waypoints that should
 // speak but have no clip. In a translation, "should speak" also follows the English master.
-export function collectTourClips(waypoints, masterWaypoints) {
+// A narrator's browser never receives the master's waypoints, so for her (`byScript`) every
+// waypoint with a text counts as one that should speak.
+export function collectTourClips(waypoints, masterWaypoints, { byScript = false } = {}) {
   const own = waypoints || [];
   const master = masterWaypoints || [];
   const sharesUids = own.some((wp) => wp.waypoint_uid && master.some((m) => m.waypoint_uid === wp.waypoint_uid));
@@ -30,7 +32,7 @@ export function collectTourClips(waypoints, masterWaypoints) {
       return;
     }
     const m = sharesUids && wp.waypoint_uid ? master.find((x) => x.waypoint_uid === wp.waypoint_uid) : master[i];
-    if (wp.trigger_audio || m?.trigger_audio) missing.push(label);
+    if (wp.trigger_audio || m?.trigger_audio || (byScript && (wp.narration_script || '').trim())) missing.push(label);
   });
   return { clips, missing };
 }
