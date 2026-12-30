@@ -1689,6 +1689,8 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
   // to actually play it would simply be gone, with no error shown). Nothing about
   // editing a line makes sense before the very first generation pass has even finished
   // anyway, so locking every quick-edit control for that whole window costs nothing.
+  // The saved audio on a loop stops when anything else here plays, or when this is hidden.
+  const stopLoopWhen = !visible || playing || currentPlayingIndex !== null;
   const busy = playing || generatingCombined || committingIndex !== null || savingSegmentId !== null || generatingSegmentId !== null;
 
   // Layered on top of `busy`: a per-line quick editor being OPEN — even before its own
@@ -2401,8 +2403,8 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
             </span>
           </div>
           {canDownload
-            ? <AudioPlayer src={audioUrl} className="w-full" />
-            : <ListenOnlyPlayer src={audioUrl} label="Saved audio" />}
+            ? <AudioPlayer src={audioUrl} className="w-full" withLoop stopLoopWhen={stopLoopWhen} />
+            : <ListenOnlyPlayer src={audioUrl} label="Saved audio" withLoop stopLoopWhen={stopLoopWhen} />}
 
           {/* Per Enda's request: right here, where the last saved audio is shown, a
               narrator can see how its real length compares to the real driving time

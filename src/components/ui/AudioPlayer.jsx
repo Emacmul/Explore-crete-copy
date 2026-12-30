@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getCachedAudio } from '@/lib/offlineStorageService';
+import LoopButton, { useLoop } from '@/components/ui/LoopButton';
 
 /**
  * AudioPlayer — the single component that renders an HTML <audio> element.
@@ -11,8 +12,11 @@ import { getCachedAudio } from '@/lib/offlineStorageService';
  * When migrating to native, replace this component with a native media view
  * (e.g. Capacitor Audio plugin's audio element). All audio rendering in the app
  * should go through this component rather than using <audio> directly.
+ *
+ * `withLoop` adds the "Play on a loop" button; see LoopButton.jsx for `stopLoopWhen`.
  */
-export default function AudioPlayer({ src, className }) {
+export default function AudioPlayer({ src, className, withLoop = false, stopLoopWhen = false }) {
+  const audioRef = useRef(null);
   const [playableSrc, setPlayableSrc] = useState(null);
 
   useEffect(() => {
@@ -38,6 +42,15 @@ export default function AudioPlayer({ src, className }) {
     };
   }, [src]);
 
+  const [looping, toggleLoop] = useLoop(audioRef, playableSrc, stopLoopWhen);
+
   if (!playableSrc) return null;
-  return <audio controls src={playableSrc} className={className} />;
+  const player = <audio ref={audioRef} controls src={playableSrc} className={className} />;
+  if (!withLoop) return player;
+  return (
+    <div className="space-y-2">
+      {player}
+      <LoopButton looping={looping} onClick={toggleLoop} />
+    </div>
+  );
 }

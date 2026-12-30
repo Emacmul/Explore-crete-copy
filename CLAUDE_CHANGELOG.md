@@ -85,6 +85,15 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-30 — "Play on a loop" under the saved audio (Enda)
+
+- "Current saved audio" (and "Last saved audio") has a button "Play on a loop". The clip
+  repeats until pause is clicked, which also switches the loop off. Speed and position still work.
+- A button, because the browser's own player menu cannot be extended. Narrators get it too.
+- A loop stops by itself when another sound starts, the box is hidden, or the clip changes.
+- **Files:** `LoopButton.jsx` (new), `AudioPlayer.jsx`, `ListenOnlyPlayer.jsx`,
+  `NarrationTtsEditor.jsx`. No functions changed.
+
 ## 2026-12-29 — Narrators can listen to their whole tour; no audio downloads for narrators (Enda)
 
 - **Why:** only the narrator can judge her own language. But her audio must not end up elsewhere.

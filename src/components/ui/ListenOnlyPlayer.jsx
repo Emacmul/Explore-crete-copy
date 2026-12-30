@@ -1,5 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
+import LoopButton, { useLoop } from '@/components/ui/LoopButton';
 
 // A player to listen with, nothing else (Enda, 2026-12-29): narrators must not download
 // audio. The browser's own <audio controls> has a Download item in its menu and "Save audio
@@ -13,7 +14,7 @@ function clock(total) {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 
-const ListenOnlyPlayer = forwardRef(function ListenOnlyPlayer({ src, label = 'Audio', onTime, className = '' }, ref) {
+const ListenOnlyPlayer = forwardRef(function ListenOnlyPlayer({ src, label = 'Audio', onTime, className = '', withLoop = false, stopLoopWhen = false }, ref) {
   const audioRef = useRef(null);
   const onTimeRef = useRef(onTime);
   onTimeRef.current = onTime;
@@ -45,6 +46,8 @@ const ListenOnlyPlayer = forwardRef(function ListenOnlyPlayer({ src, label = 'Au
     };
   }, [src]);
 
+  const [looping, toggleLoop] = useLoop(audioRef, src, stopLoopWhen);
+
   const play = () => { audioRef.current?.play().catch(() => {}); };
   const seek = (seconds) => {
     if (!audioRef.current) return;
@@ -55,7 +58,7 @@ const ListenOnlyPlayer = forwardRef(function ListenOnlyPlayer({ src, label = 'Au
 
   if (failed) return <p className="text-sm text-red-300">This audio cannot be played. Please check your internet and open the tour again.</p>;
 
-  return (
+  const player = (
     <div dir="ltr" role="group" aria-label={label} className={`flex items-center gap-3 bg-slate-900/70 border border-slate-600 rounded-lg px-3 py-2 ${className}`}>
       <button
         type="button"
@@ -73,6 +76,13 @@ const ListenOnlyPlayer = forwardRef(function ListenOnlyPlayer({ src, label = 'Au
         className="flex-1 min-w-0 accent-amber-500"
       />
       <span className="text-xs text-slate-300 tabular-nums shrink-0">{clock(time)} / {clock(length)}</span>
+    </div>
+  );
+  if (!withLoop) return player;
+  return (
+    <div className="space-y-2">
+      {player}
+      <LoopButton looping={looping} onClick={toggleLoop} />
     </div>
   );
 });
