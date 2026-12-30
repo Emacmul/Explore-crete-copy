@@ -18,6 +18,7 @@ import { isRtlLanguage } from '@/lib/textDirection';
 import PronunciationCheckPanel from './PronunciationCheckPanel';
 import AudioPlayer from '@/components/ui/AudioPlayer';
 import ListenOnlyPlayer from '@/components/ui/ListenOnlyPlayer';
+import { OTHER_SOUND_EVENT } from './WaypointPlayButton';
 import { Loader2, Sparkles, Pause, Play, Download, Braces, FileText, Square, CheckCircle2, Gauge, RefreshCw, Bell } from 'lucide-react';
 import { downloadScriptAsDocx } from '@/lib/docxExporter';
 import { useNarratorApiKeys } from '@/lib/useNarratorApiKeys';
@@ -1691,6 +1692,10 @@ export default function NarrationTtsEditor({ script, audioUrl, onScriptChange, o
   // anyway, so locking every quick-edit control for that whole window costs nothing.
   // The saved audio on a loop stops when anything else here plays, or when this is hidden.
   const stopLoopWhen = !visible || playing || currentPlayingIndex !== null;
+  // Same for the play buttons in the waypoint list.
+  useEffect(() => {
+    if (playing || currentPlayingIndex !== null) window.dispatchEvent(new Event(OTHER_SOUND_EVENT));
+  }, [playing, currentPlayingIndex]);
   const busy = playing || generatingCombined || committingIndex !== null || savingSegmentId !== null || generatingSegmentId !== null;
 
   // Layered on top of `busy`: a per-line quick editor being OPEN — even before its own

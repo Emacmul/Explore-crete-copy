@@ -25,6 +25,7 @@ import NarrationTtsEditor from './NarrationTtsEditor';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import FinalAudioPanel from './FinalAudioPanel';
+import WaypointPlayButton, { useWaypointPlayer } from './WaypointPlayButton';
 import { applyWaypointFields, finalAudioProgress } from '@/lib/finalAudio';
 import { downloadScriptAsOdt, buildScriptOdtBlob } from '@/lib/odtExporter';
 import { blobToBase64 } from '@/lib/audioCombiner';
@@ -577,6 +578,11 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
   const showFinalAudio = !isNarrator && audioEnabled && !!onFinalAudioImport;
   const finalAudio = showFinalAudio ? finalAudioProgress(waypoints, masterWaypoints) : null;
 
+  // The play button on each row. Same key as the Final audio panel, for the same reason.
+  const player = useWaypointPlayer(Object.fromEntries(
+    waypoints.map((w, i) => [w.waypoint_uid || `idx${i}`, w.audio_clip_url || ''])
+  ));
+
   const [uploadingImageIndex, setUploadingImageIndex] = useState(null);
 
   // Per Enda: waypoints marked Done BEFORE the shared depository existed (see
@@ -952,6 +958,7 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
             Final audio: {finalAudio.done} of {finalAudio.needed} waypoints
           </p>
         )}
+        {audioEnabled && player.element}
         <DragDropContext onDragEnd={onDragEnd}>
           <Droppable droppableId="waypoints">
             {(provided) => (
@@ -1063,6 +1070,14 @@ export default function DrivingTourWaypointEditor({ waypoints, onChange, tourCod
                     style={{ backgroundColor: colour }}
                     title={getRoleLabel(wp.waypoint_role)}
                   />
+                  {audioEnabled && (
+                    <WaypointPlayButton
+                      label={uniqueWaypointSegmentId(waypoints, index) || `Waypoint ${index + 1}`}
+                      hasAudio={!!wp.audio_clip_url}
+                      playing={player.playingKey === finalAudioKey}
+                      onClick={() => player.toggle(finalAudioKey)}
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
                     <span className="text-white font-medium">{wp.segment_id || '—'}</span>
                     <span className="ml-2 text-xs text-slate-400">{wp.segment_title}</span>

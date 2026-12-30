@@ -85,6 +85,16 @@ Pulled: 2026-08-03
 
 ---
 
+## 2026-12-30 — Play button on every row of the waypoint list (Enda)
+
+- Next to the coloured dot: plays that waypoint's last saved audio, also when it is Done and
+  locked. Click again to pause. Grey when there is no audio. It never changes the waypoint.
+- One player for the whole list, so a second waypoint stops the first. It also makes way for
+  any other sound, and stops when the audio is replaced or the waypoint is removed.
+- Not in walks without audio (WHT).
+- **Files:** `WaypointPlayButton.jsx` (new), `DrivingTourWaypointEditor.jsx`,
+  `NarrationTtsEditor.jsx`. No functions changed.
+
 ## 2026-12-30 — "Play on a loop" under the saved audio (Enda)
 
 - "Current saved audio" (and "Last saved audio") has a button "Play on a loop". The clip
